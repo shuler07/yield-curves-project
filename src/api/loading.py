@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import fields
-from datetime import timedelta
+from datetime import date, timedelta
 from time import monotonic, sleep
 
 from fastapi import HTTPException
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from src.db.models import StressShock
 from src.etl.calculations import SCENARIOS, ScenarioParameters
 from src.etl.common import DateRange
-from src.etl.pipeline import run_pipeline
+from src.etl.pipeline import RunResult, run_pipeline
 
 
 def _parameters(session: Session, version: str | None) -> ScenarioParameters:
@@ -82,6 +82,23 @@ def _collector_lock(engine: Engine, timeout: float):
             guard.close()
 
 
+def _collector_engine(session: Session) -> Engine:
+    engine = session.get_bind()
+    if not isinstance(engine, Engine):
+        raise TypeError("ETL requires an engine-bound session")
+    return engine
+
+
+def run_manual_etl(day: date, session: Session, *, timeout: float) -> RunResult:
+    engine = _collector_engine(session)
+    with _collector_lock(engine, timeout):
+        return run_pipeline(
+            DateRange(day, day),
+            timeout=timeout,
+            session_factory=sessionmaker(bind=engine, expire_on_commit=False),
+        )
+
+
 def load_history(
     read: Callable, session: Session, *, timeout: float, version: str | None = None
 ):
@@ -89,9 +106,7 @@ def load_history(
     if not history.missing_dates:
         return history
     parameters = _parameters(session, version)
-    engine = session.get_bind()
-    if not isinstance(engine, Engine):
-        raise TypeError("On-demand history loading requires an engine-bound session")
+    engine = _collector_engine(session)
     # Release the HTTP read transaction before waiting for source collection.
     session.rollback()
     with _collector_lock(engine, timeout):

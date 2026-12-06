@@ -1,9 +1,9 @@
-import { STRESS_SCENARIOS, type StressScenario } from '../data/mockData';
+import type { StressScenario } from './yieldCurveApi';
 import '../styles/ScenarioSelector.css';
 
 export interface ScenarioSelectorProps {
     activeScenarios: string[];
-    scenarios?: StressScenario[];
+    scenarios: StressScenario[];
     onToggle: (id: string) => void;
     onClearAll: () => void;
     onSelectAll: () => void;
@@ -11,7 +11,7 @@ export interface ScenarioSelectorProps {
 
 export default function ScenarioSelector({
                                              activeScenarios,
-                                             scenarios = STRESS_SCENARIOS,
+                                             scenarios,
                                              onToggle,
                                              onClearAll,
                                              onSelectAll,
@@ -35,7 +35,9 @@ export default function ScenarioSelector({
                     return (
                         <button
                             key={scenario.id}
+                            type="button"
                             onClick={() => onToggle(scenario.id)}
+                            aria-pressed={isActive}
                             className={`scenario-btn ${isActive ? 'active' : ''}`}
                             style={{
                                 borderColor: isActive ? scenario.color : undefined,

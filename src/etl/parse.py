@@ -19,6 +19,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 from src.etl.common import (
     DEFAULT_DOWNLOADS_DIR,
+    MIN_SOURCE_DATE,
     SOURCE_TERMS,
     SOURCE_URL,
     DateRange,
@@ -33,7 +34,6 @@ DOWNLOAD_BUTTON = (
     'button[aria-label="Скачать данные за выбранный период"]',
 )
 LOGGER = logging.getLogger(__name__)
-MIN_SOURCE_DATE = date(2014, 1, 1)
 EXPORT_ERROR = (By.CSS_SELECTOR, ".ui-row.error")
 
 

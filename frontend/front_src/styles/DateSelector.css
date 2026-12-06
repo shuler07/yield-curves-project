@@ -21,45 +21,107 @@
     font-size: 0.875rem;
     font-weight: 600;
     color: #d1d5db;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
 }
 
-.date-selector-wrapper {
-    position: relative;
+.date-selector-fields {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr 1.2fr;
+    gap: 0.5rem;
 }
 
-.date-selector-select {
+.date-selector-fields label {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+    color: #cbd5e1;
+    font-size: 0.875rem;
+}
+
+.date-selector-fields select {
     width: 100%;
-    appearance: none;
-    background-color: #111827;
+    min-height: 2.5rem;
+    background: #111827;
     border: 1px solid #4b5563;
     border-radius: 0.5rem;
-    padding: 0.625rem 1rem;
-    color: #ffffff;
-    font-size: 0.875rem;
-    cursor: pointer;
+    padding: 0.4rem;
+    color: #fff;
+    font-size: inherit;
 }
 
-.date-selector-select:focus {
-    outline: none;
-    border-color: #3b82f6;
-    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.5);
+.date-selector-month-fields {
+    grid-template-columns: 1.6fr 1fr;
 }
 
-.date-selector-arrow {
-    position: absolute;
-    right: 0.75rem;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 1rem;
-    height: 1rem;
-    color: #9ca3af;
-    pointer-events: none;
-}
-
-.date-selector-hint {
+.date-calendar {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 0.2rem;
+    margin-top: 0.6rem;
+    text-align: center;
     font-size: 0.75rem;
-    color: #6b7280;
+}
+
+.date-calendar > span {
+    color: #9ca3af;
+}
+
+.date-calendar .date-calendar-day {
+    min-height: 2rem;
+    padding: 0;
+    color: #cbd5e1;
+    background: #111827;
+}
+
+.date-calendar .date-calendar-day.available {
+    color: #dcfce7;
+    background: #14532d;
+    border-color: #388354;
+}
+
+.date-calendar .date-calendar-day[aria-pressed="true"] {
+    outline: 2px solid #93c5fd;
+    outline-offset: -2px;
+}
+
+.date-calendar .date-calendar-day:focus-visible {
+    outline: 2px solid #e5e7eb;
+    outline-offset: -2px;
+}
+
+.etl-button {
+    margin-top: 0.9rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.5rem;
+    padding: 0.45rem 0.75rem;
+    border: 1px solid #3b82f6;
+    border-radius: 0.5rem;
+    background: #1e40af;
+    color: #fff;
+    font-weight: 600;
+}
+
+.etl-button:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
+.etl-button:disabled {
+    opacity: 0.7;
+    cursor: wait;
+}
+
+.etl-result {
     margin-top: 0.5rem;
+    font-size: 0.875rem;
+    color: #cbd5e1;
+}
+
+.etl-result:empty {
+    display: none;
+}
+
+.etl-result small {
+    display: block;
+    overflow-wrap: anywhere;
 }

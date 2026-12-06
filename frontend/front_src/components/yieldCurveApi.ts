@@ -1,279 +1,153 @@
-import { API_BASE_URL, MOCK_DATA_ON } from '../mock_config';
-import {
-    AVAILABLE_DATES,
-    BASE_CURVE,
-    BUCKETS,
-    STRESS_SCENARIOS,
-    getHistoricalCurve,
-    type StressScenario,
-} from '../data/mockData';
+export interface StressScenario {
+    id: string;
+    name: string;
+    nameRu: string;
+    color: string;
+}
 
-export interface BucketInfo {
-    id: string | number;
-    label: string;
-    startMonths: number;
-    endMonths: number;
-    midpointYears: number;
+export interface CurvePoint {
+    tenor: number;
+    baseline: number;
+    rates: Partial<Record<string, number>>;
 }
 
 export interface DashboardCurveData {
-    date: string;
-    quoteTime?: string;
-    scenarioVersion?: string | null;
-    buckets: BucketInfo[];
-    baseCurve: number[];
-    scenarioCurves: Record<string, number[]>;
+    quoteTime: string;
+    points: CurvePoint[];
     scenarios: StressScenario[];
-    availableDates: string[];
 }
 
-interface BackendPoint {
-    tenor?: string | number;
-    term?: string | number;
-    rate?: number;
-    value?: number;
-    yield_rate?: number;
+interface ProcessedPoint {
+    tenor: string;
+    yield_rate: string;
 }
 
-interface BackendCurve {
-    scenario: string;
-    scenario_version?: string | null;
-    points: BackendPoint[];
+interface ProcessedSnapshot {
+    quote_time: string;
+    curves: { scenario: string; points: ProcessedPoint[] }[];
 }
 
-interface BackendSnapshot {
-    curve_date: string;
-    quote_time?: string;
-    curves?: BackendCurve[];
-    points?: BackendPoint[];
+export interface EtlRun {
+    etl_run_id: string;
+    status: 'success' | 'no_data' | 'failed' | 'partial_success';
 }
 
-interface BackendHistoryResponse {
-    date_from: string;
-    date_to: string;
-    missing_dates?: string[];
-    snapshots: BackendSnapshot[];
-}
-
-const cleanBaseUrl = API_BASE_URL.replace(/\/$/, '');
-
-const SCENARIO_META: Record<
-    string,
-    { name: string; nameRu: string; color: string }
-> = {
-    parallel_up: {
-        name: 'Parallel Up',
-        nameRu: 'Параллельный сдвиг вверх',
-        color: '#ef4444',
-    },
-    parallel_down: {
-        name: 'Parallel Down',
-        nameRu: 'Параллельный сдвиг вниз',
-        color: '#3b82f6',
-    },
-    steepener: {
-        name: 'Steepener',
-        nameRu: 'Стипенер',
-        color: '#f59e0b',
-    },
-    flattener: {
-        name: 'Flattener',
-        nameRu: 'Флэттенер',
-        color: '#10b981',
-    },
-    short_up: {
-        name: 'Short Up',
-        nameRu: 'Рост короткого конца',
-        color: '#a855f7',
-    },
-    short_down: {
-        name: 'Short Down',
-        nameRu: 'Снижение короткого конца',
-        color: '#06b6d4',
-    },
+const scenarioMeta: Record<string, Omit<StressScenario, 'id'>> = {
+    Parallel_Up: { name: 'Parallel Up', nameRu: 'Параллельный сдвиг вверх', color: '#ef4444' },
+    Parallel_Down: { name: 'Parallel Down', nameRu: 'Параллельный сдвиг вниз', color: '#3b82f6' },
+    Short_Up: { name: 'Short Up', nameRu: 'Рост коротких ставок', color: '#a855f7' },
+    Short_Down: { name: 'Short Down', nameRu: 'Снижение коротких ставок', color: '#06b6d4' },
+    Steepener: { name: 'Steepener', nameRu: 'Увеличение крутизны', color: '#f59e0b' },
+    Flattener: { name: 'Flattener', nameRu: 'Уплощение кривой', color: '#10b981' },
 };
 
-function normalizeScenarioId(rawName: string): string {
-    const normalized = rawName.trim().toLowerCase().replace(/\s+/g, '_');
-    if (normalized === 'baseline' || normalized === 'base') {
-        return 'baseline';
-    }
-    return normalized;
+export const exportCurveOptions = [
+    { id: 'raw', label: 'Исходная кривая Мосбиржи' },
+    { id: 'Baseline', label: 'Базовая кривая' },
+    ...Object.entries(scenarioMeta).map(([id, scenario]) => ({ id, label: scenario.nameRu })),
+];
+
+export interface CurveAvailability {
+    raw_dates: string[];
+    processed_dates: string[];
 }
 
-function extractPointValue(pt: BackendPoint): number {
-    const val = pt.rate ?? pt.value ?? pt.yield_rate ?? 0;
-    return Number.isFinite(Number(val)) ? Number(val) : 0;
+const tenorFormat = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 6 });
+const rateFormat = new Intl.NumberFormat('ru-RU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+});
+
+export function formatTenor(tenor: number): string {
+    if (tenor === 0.002740) return '1 день';
+    if (tenor === 0.083333) return '1 мес.';
+    return tenorFormat.format(tenor);
 }
 
-function buildBucketsFromPoints(points: BackendPoint[]): BucketInfo[] {
-    if (!points.length) return BUCKETS;
-    return points.map((pt, idx) => {
-        const fallback = BUCKETS[idx];
-        const tenorLabel = String(
-            pt.tenor ?? pt.term ?? fallback?.label ?? `T${idx + 1}`
-        );
-        return {
-            id: fallback ? fallback.id : `bucket_${idx}`,
-            label: tenorLabel,
-            startMonths: fallback ? fallback.startMonths : 0,
-            endMonths: fallback ? fallback.endMonths : 0,
-            midpointYears: fallback ? fallback.midpointYears : idx + 1,
-        };
-    });
+export function formatRate(rate: number): string {
+    return rateFormat.format(rate);
 }
 
-async function fetchBackendJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-    const response = await fetch(`${cleanBaseUrl}${path}`, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal,
-    });
-
+async function fetchApi(path: string, init?: RequestInit): Promise<Response> {
+    const response = await fetch(`/api${path}`, init);
     if (!response.ok) {
-        const detail = await response.text().catch(() => '');
+        const body = await response.json().catch(() => null);
         throw new Error(
-            `Ошибка API ${path}: ${response.status} ${response.statusText}${
-                detail ? ` — ${detail}` : ''
-            }`
+            typeof body?.detail === 'string' ? body.detail : `Ошибка API (HTTP ${response.status})`
         );
     }
-
-    return response.json() as Promise<T>;
+    return response;
 }
 
-function buildMockCurveData(date: string): DashboardCurveData {
-    const baseCurve = date === '2026-01-15' ? BASE_CURVE : getHistoricalCurve(date);
-    const scenarioCurves: Record<string, number[]> = {};
-
-    for (const scenario of STRESS_SCENARIOS) {
-        scenarioCurves[scenario.id] = baseCurve.map(
-            (rate, idx) => +(rate + (scenario.shifts[idx] ?? 0) / 100).toFixed(4)
-        );
-    }
-
-    return {
-        date,
-        buckets: BUCKETS,
-        baseCurve,
-        scenarioCurves,
-        scenarios: STRESS_SCENARIOS,
-        availableDates: AVAILABLE_DATES,
-    };
-}
-
-export async function fetchAvailableDates(
-    params: { dateFrom?: string; dateTo?: string } = {},
-    signal?: AbortSignal
-): Promise<string[]> {
-    if (MOCK_DATA_ON) {
-        return AVAILABLE_DATES;
-    }
-
-    const dateFrom = params.dateFrom ?? '2025-01-01';
-    const dateTo = params.dateTo ?? new Date().toISOString().slice(0, 10);
-    const query = new URLSearchParams({ date_from: dateFrom, date_to: dateTo });
-
-    const data = await fetchBackendJson<BackendHistoryResponse>(
-        `/curves/processed?${query.toString()}`,
-        signal
-    );
-
-    const snapshotDates = Array.from(
-        new Set((data.snapshots ?? []).map((s) => s.curve_date))
-    );
-    return snapshotDates.length > 0 ? snapshotDates : AVAILABLE_DATES;
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+    return (await fetchApi(path, init)).json() as Promise<T>;
 }
 
 export async function fetchProcessedCurveByDate(
     date: string,
-    scenarioVersion?: string,
-    signal?: AbortSignal
-): Promise<DashboardCurveData> {
-    if (MOCK_DATA_ON) {
-        return buildMockCurveData(date);
-    }
-
-    const query = new URLSearchParams({ date });
-    if (scenarioVersion) {
-        query.set('scenario_version', scenarioVersion);
-    }
-
-    const data = await fetchBackendJson<BackendHistoryResponse>(
-        `/curves/processed?${query.toString()}`,
-        signal
+    signal: AbortSignal
+): Promise<DashboardCurveData | null> {
+    const query = new URLSearchParams({ date, load_missing: 'false' });
+    const { snapshots } = await fetchJson<{ snapshots: ProcessedSnapshot[] }>(
+        `/curves/processed?${query}`, { signal }
     );
+    // The API orders snapshots by quote time. Display the latest one for the date.
+    const snapshot = snapshots[snapshots.length - 1];
+    if (!snapshot) return null;
 
-    const snapshot = data.snapshots?.[0];
-    if (!snapshot || !snapshot.curves?.length) {
-        throw new Error(`Нет расчётных данных по кривой за дату ${date}`);
+    const baseline = snapshot.curves.find((curve) => curve.scenario === 'Baseline');
+    if (!baseline) throw new Error('В ответе API отсутствует базовая кривая');
+
+    const points = new Map<number, CurvePoint>();
+    for (const point of baseline.points) {
+        const tenor = Number(point.tenor);
+        points.set(tenor, { tenor, baseline: Number(point.yield_rate) * 100, rates: {} });
     }
 
-    const baselineCurveObj = snapshot.curves.find(
-        (c) => normalizeScenarioId(c.scenario) === 'baseline'
-    );
-    const basePoints = baselineCurveObj?.points ?? snapshot.curves[0].points ?? [];
-    const baseCurve = basePoints.map(extractPointValue);
-    const buckets: BucketInfo[] =
-        basePoints.length === BUCKETS.length
-            ? BUCKETS
-            : buildBucketsFromPoints(basePoints);
-
-    const scenarioCurves: Record<string, number[]> = {};
-    const mappedScenarios: StressScenario[] = [];
-
-    for (const curve of snapshot.curves) {
-        const id = normalizeScenarioId(curve.scenario);
-        if (id === 'baseline') continue;
-
-        const values = curve.points.map(extractPointValue);
-        scenarioCurves[id] = values;
-
-        const fallbackMock = STRESS_SCENARIOS.find(
-            (s) =>
-                normalizeScenarioId(s.id) === id || normalizeScenarioId(s.name) === id
-        );
-        const meta = SCENARIO_META[id];
-
-        const shifts = values.map(
-            (v, idx) => Math.round((v - (baseCurve[idx] ?? 0)) * 100 * 100) / 100
-        );
-
-        mappedScenarios.push({
-            id,
-            name: meta ? meta.name : fallbackMock ? fallbackMock.name : curve.scenario,
-            nameRu: meta
-                ? meta.nameRu
-                : fallbackMock
-                    ? fallbackMock.nameRu
-                    : curve.scenario,
-            color: meta ? meta.color : fallbackMock ? fallbackMock.color : '#38bdf8',
-            shifts,
-        });
+    const stressCurves = snapshot.curves.filter((curve) => curve.scenario !== 'Baseline');
+    for (const curve of stressCurves) {
+        for (const point of curve.points) {
+            const baselinePoint = points.get(Number(point.tenor));
+            if (baselinePoint) baselinePoint.rates[curve.scenario] = Number(point.yield_rate) * 100;
+        }
     }
 
     return {
-        date: snapshot.curve_date || date,
         quoteTime: snapshot.quote_time,
-        scenarioVersion:
-            baselineCurveObj?.scenario_version ??
-            snapshot.curves.find((c) => c.scenario_version)?.scenario_version ??
-            null,
-        buckets,
-        baseCurve,
-        scenarioCurves,
-        scenarios: mappedScenarios.length > 0 ? mappedScenarios : STRESS_SCENARIOS,
-        availableDates: AVAILABLE_DATES,
+        points: Array.from(points.values()).sort((first, second) => first.tenor - second.tenor),
+        scenarios: stressCurves.map(({ scenario }) => ({
+            id: scenario,
+            ...(scenarioMeta[scenario] ?? { name: scenario, nameRu: scenario, color: '#38bdf8' }),
+        })),
     };
 }
 
-export async function fetchRawCurveByDate(
-    date: string,
-    signal?: AbortSignal
-): Promise<BackendHistoryResponse> {
-    const query = new URLSearchParams({ date });
-    return fetchBackendJson<BackendHistoryResponse>(
-        `/curves/raw?${query.toString()}`,
-        signal
-    );
+export function startEtl(date: string): Promise<EtlRun> {
+    return fetchJson('/etl/runs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ curve_date: date }),
+    });
+}
+
+export function fetchCurveAvailability(from: string, to: string, signal: AbortSignal): Promise<CurveAvailability> {
+    const query = new URLSearchParams({ date_from: from, date_to: to });
+    return fetchJson(`/curves/availability?${query}`, { signal, cache: 'no-store' });
+}
+
+export async function downloadCurve(
+    from: string, to: string, curves: string[], format: 'csv' | 'xlsx',
+): Promise<void> {
+    const query = new URLSearchParams({ date_from: from, date_to: to, format });
+    for (const curve of curves) query.append('curve', curve);
+    const response = await fetchApi(`/curves/export?${query}`);
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1]
+        ?? `curves-${from}_${to}.${format}`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }

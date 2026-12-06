@@ -1,12 +1,13 @@
 {
   "name": "daemonheadproject",
   "version": "1.0.0",
+  "type": "module",
   "description": "",
   "main": "dist/index.js",
   "scripts": {
-    "dev": "vite",
-    "preview": "vite preview",
-    "build": "tsc"
+    "dev": "vite --config front_src/vite.config.js",
+    "preview": "vite preview --config front_src/vite.config.js",
+    "build": "tsc && vite build --config front_src/vite.config.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

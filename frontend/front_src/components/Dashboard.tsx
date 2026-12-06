@@ -1,246 +1,203 @@
-import { useState, useEffect } from 'react';
-import { BarChart3, LineChart as LineChartIcon, Info } from 'lucide-react';
-import YieldCurveChart from './YieldCurveChart';
+import { useEffect, useState } from 'react';
+import { BarChart3, LineChart as LineChartIcon, Play } from 'lucide-react';
+import CurveExport from './CurveExport';
+import DateSelector, { getMoscowDate } from './DateSelector';
 import ScenarioSelector from './ScenarioSelector';
-import DateSelector from './DateSelector';
-import {
-    fetchAvailableDates,
-    fetchProcessedCurveByDate,
-    type BucketInfo,
-} from './yieldCurveApi';
-import { MOCK_DATA_ON } from '../mock_config';
-import {
-    AVAILABLE_DATES,
-    BASE_CURVE,
-    BUCKETS,
-    STRESS_SCENARIOS,
-    type StressScenario,
-} from '../data/mockData';
+import YieldCurveChart from './YieldCurveChart';
+import { fetchProcessedCurveByDate, formatRate, formatTenor, startEtl } from './yieldCurveApi';
+import type { DashboardCurveData, EtlRun } from './yieldCurveApi';
 import '../styles/Dashboard.css';
 
-export default function Dashboard() {
-    const [selectedDate, setSelectedDate] = useState('2026-01-15');
-    const [dates, setDates] = useState<string[]>(AVAILABLE_DATES);
-    const [buckets, setBuckets] = useState<BucketInfo[]>(BUCKETS);
-    const [scenarios, setScenarios] = useState<StressScenario[]>(STRESS_SCENARIOS);
-    const [currentCurve, setCurrentCurve] = useState<number[]>(BASE_CURVE);
-    const [scenarioCurves, setScenarioCurves] = useState<Record<string, number[]>>({});
+const etlMessages: Record<EtlRun['status'], string> = {
+    success: 'ETL завершён. Кривые обновлены.',
+    no_data: 'Нет данных на Мосбирже за выбранную дату.',
+    failed: 'Ошибка ETL. Подробности доступны в журнале запусков.',
+    partial_success: 'ETL выполнен частично. Подробности доступны в журнале запусков.',
+};
+
+interface History {
+    date: string;
+    data: DashboardCurveData | null;
+    error?: string;
+}
+
+export default function Dashboard({ visible }: { visible: boolean }) {
+    const [selectedDate, setSelectedDate] = useState(getMoscowDate);
+    const [history, setHistory] = useState<History | null>(null);
+    const [revision, setRevision] = useState(0);
+    const [running, setRunning] = useState(false);
+    const [etlStatus, setEtlStatus] = useState<{ message: string; id?: string } | null>(null);
     const [activeScenarios, setActiveScenarios] = useState<string[]>([]);
     const [showBase, setShowBase] = useState(true);
     const [chartType, setChartType] = useState<'step' | 'scatter'>('step');
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (MOCK_DATA_ON) {
-            setDates(AVAILABLE_DATES);
-            return;
-        }
-
-        const controller = new AbortController();
-        fetchAvailableDates({}, controller.signal)
-            .then((loadedDates) => {
-                if (loadedDates.length > 0) {
-                    setDates(loadedDates);
-                    if (!loadedDates.includes(selectedDate)) {
-                        setSelectedDate(loadedDates[0]);
-                    }
-                }
-            })
-            .catch((err: unknown) => {
-                if (err instanceof Error && err.name !== 'AbortError') {
-                    setError(err.message);
-                }
-            });
-
-        return () => controller.abort();
-    }, []);
 
     useEffect(() => {
         const controller = new AbortController();
-        setLoading(true);
-        setError(null);
-
-        fetchProcessedCurveByDate(selectedDate, undefined, controller.signal).then(
-            (payload) => {
-                if (controller.signal.aborted) return;
-                setCurrentCurve(payload.baseCurve);
-                setScenarioCurves(payload.scenarioCurves);
-                if (payload.buckets.length) setBuckets(payload.buckets);
-                if (payload.scenarios.length) setScenarios(payload.scenarios);
-                if (payload.availableDates.length) setDates(payload.availableDates);
-                setLoading(false);
+        fetchProcessedCurveByDate(selectedDate, controller.signal).then(
+            (data) => {
+                if (!controller.signal.aborted) setHistory({ date: selectedDate, data });
             },
-            (err: unknown) => {
-                if (controller.signal.aborted) return;
-                if (err instanceof Error && err.name !== 'AbortError') {
-                    setError(err.message);
+            (error: Error) => {
+                if (!controller.signal.aborted) {
+                    setHistory({ date: selectedDate, data: null, error: error.message });
                 }
-                setLoading(false);
             }
         );
-
         return () => controller.abort();
-    }, [selectedDate]);
+    }, [selectedDate, revision]);
 
-    const handleToggleScenario = (id: string) => {
-        setActiveScenarios((prev) =>
-            prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]
-        );
-    };
+    function changeDate(date: string) {
+        if (date === selectedDate) return;
+        setEtlStatus(null);
+        setHistory(null);
+        setSelectedDate(date);
+    }
 
-    const handleClearAll = () => setActiveScenarios([]);
-    const handleSelectAll = () =>
-        setActiveScenarios(scenarios.map((scenario) => scenario.id));
+    async function runEtl() {
+        setRunning(true);
+        setEtlStatus(null);
+        try {
+            const run = await startEtl(selectedDate);
+            setEtlStatus({ message: etlMessages[run.status], id: run.etl_run_id });
+            setHistory(null);
+            setRevision((value) => value + 1);
+        } catch (error) {
+            setEtlStatus({ message: error instanceof Error ? error.message : 'Ошибка запуска ETL' });
+        } finally {
+            setRunning(false);
+        }
+    }
+
+    if (!visible) return null;
+
+    const loading = history?.date !== selectedDate;
+    const data = loading ? null : history.data;
+    const selectedScenarios = data?.scenarios.filter(({ id }) => activeScenarios.includes(id)) ?? [];
 
     return (
         <div className="dashboard">
-            {/* Header */}
             <div className="dashboard-header">
                 <div>
                     <h2 className="dashboard-title">
-                        <BarChart3 className="dashboard-title-icon" />
+                        <BarChart3 className="dashboard-title-icon" aria-hidden="true" />
                         Дашборд IRRBB
                     </h2>
-                    <p className="dashboard-subtitle">
-                        Процентный риск в банковской книге • {buckets.length} бакетов •{' '}
-                        {scenarios.length} стресс-сценариев •{' '}
-                        {MOCK_DATA_ON ? 'Мок-данные (MOCK_DATA_ON)' : 'Бэкенд /curves/processed'}
-                    </p>
+                    {data && <p className="dashboard-subtitle">Котировка в {data.quoteTime} · {data.points.length} сроков</p>}
                 </div>
-                <div className="dashboard-controls">
-                    <button
-                        onClick={() => setChartType('step')}
-                        className={`chart-type-btn ${chartType === 'step' ? 'active' : ''}`}
-                        title="Ступенчатый график"
-                    >
-                        <BarChart3 className="chart-type-btn-icon" />
-                    </button>
-                    <button
-                        onClick={() => setChartType('scatter')}
-                        className={`chart-type-btn ${chartType === 'scatter' ? 'active' : ''}`}
-                        title="Точечный график"
-                    >
-                        <LineChartIcon className="chart-type-btn-icon" />
-                    </button>
-                </div>
-            </div>
-
-            {error && (
-                <div className="chart-info" role="alert">
-                    <Info className="chart-info-icon" />
-                    <p className="chart-info-text">{error}</p>
-                </div>
-            )}
-
-            <div className="chart-card">
-                <div className="chart-card-header">
-                    <h3 className="chart-card-title">
-                        Кривая доходности ({chartType === 'step' ? 'Step Chart' : 'Scatter Plot'})
-                        {loading ? ' • Загрузка...' : ''}
-                    </h3>
-                    <label className="chart-checkbox">
-                        <input
-                            type="checkbox"
-                            checked={showBase}
-                            onChange={(e) => setShowBase(e.target.checked)}
-                            className="chart-checkbox-input"
-                        />
-                        <span className="chart-checkbox-label">Базовая кривая</span>
-                    </label>
-                </div>
-                <div className="chart-container">
-                    <YieldCurveChart
-                        baseCurve={currentCurve}
-                        scenarioCurves={scenarioCurves}
-                        scenarios={scenarios}
-                        buckets={buckets}
-                        activeScenarios={activeScenarios}
-                        showBase={showBase}
-                        chartType={chartType}
-                    />
-                </div>
-                <div className="chart-info">
-                    <Info className="chart-info-icon" />
-                    <p className="chart-info-text">
-                        Ось X пропорциональна времени: расстояние между 10Y и 20Y больше, чем между 1Y и 2Y.
-                        Это обеспечивает корректную визуализацию временных бакетов без искажений.
-                    </p>
-                </div>
+                {data && (
+                    <div className="dashboard-controls">
+                        <button
+                            type="button"
+                            onClick={() => setChartType('step')}
+                            className={`chart-type-btn ${chartType === 'step' ? 'active' : ''}`}
+                            aria-label="Ступенчатый график"
+                            aria-pressed={chartType === 'step'}
+                        >
+                            <BarChart3 className="chart-type-btn-icon" />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setChartType('scatter')}
+                            className={`chart-type-btn ${chartType === 'scatter' ? 'active' : ''}`}
+                            aria-label="Точечный график"
+                            aria-pressed={chartType === 'scatter'}
+                        >
+                            <LineChartIcon className="chart-type-btn-icon" />
+                        </button>
+                    </div>
+                )}
             </div>
 
             <div className="controls-grid">
-                <DateSelector
-                    selectedDate={selectedDate}
-                    onDateChange={setSelectedDate}
-                    availableDates={dates}
-                />
-                <ScenarioSelector
-                    activeScenarios={activeScenarios}
-                    scenarios={scenarios}
-                    onToggle={handleToggleScenario}
-                    onClearAll={handleClearAll}
-                    onSelectAll={handleSelectAll}
-                />
+                <section className="date-selector">
+                    <DateSelector date={selectedDate} onChange={changeDate} disabled={running} />
+                    <button type="button" className="etl-button" disabled={running} onClick={runEtl}>
+                        <Play aria-hidden="true" size={16} />
+                        {running ? 'ETL выполняется…' : 'Запустить ETL'}
+                    </button>
+                    <div className="etl-result" role="status">
+                        {etlStatus?.message}
+                        {etlStatus?.id && <small>ID запуска {etlStatus.id}</small>}
+                    </div>
+                </section>
+                {data && (
+                    <ScenarioSelector
+                        scenarios={data.scenarios}
+                        activeScenarios={activeScenarios}
+                        onToggle={(id) => setActiveScenarios((previous) => (
+                            previous.includes(id)
+                                ? previous.filter((active) => active !== id)
+                                : [...previous, id]
+                        ))}
+                        onClearAll={() => setActiveScenarios([])}
+                        onSelectAll={() => setActiveScenarios(data.scenarios.map(({ id }) => id))}
+                    />
+                )}
             </div>
 
-            <div className="bucket-table-card">
-                <h3 className="bucket-table-title">Таблица бакетов и значений</h3>
-                <table className="bucket-table">
-                    <thead>
-                    <tr>
-                        <th>Бакет</th>
-                        <th>Диапазон</th>
-                        <th className="right">Середина (лет)</th>
-                        <th className="right">Ставка, %</th>
-                        {activeScenarios.map((id) => {
-                            const scenario = scenarios.find((s) => s.id === id);
-                            return (
-                                <th
-                                    key={id}
-                                    className="right"
-                                    style={{ color: scenario?.color }}
-                                >
-                                    {scenario?.name}
+            <CurveExport key={selectedDate} date={selectedDate} revision={revision} disabled={running} />
+
+            <section className="chart-card">
+                {!data ? (
+                    <p className="chart-status" role={history?.error ? 'alert' : 'status'}>
+                        {loading ? 'Загрузка кривых…' : history.error ?? 'Нет данных за выбранную дату'}
+                    </p>
+                ) : (
+                    <>
+                        <div className="chart-card-header">
+                            <h3 className="chart-card-title">Кривая доходности</h3>
+                            <label className="chart-checkbox">
+                                <input
+                                    type="checkbox"
+                                    checked={showBase}
+                                    onChange={(event) => setShowBase(event.target.checked)}
+                                    className="chart-checkbox-input"
+                                />
+                                <span className="chart-checkbox-label">Базовая кривая</span>
+                            </label>
+                        </div>
+                        <div className="chart-container">
+                            <YieldCurveChart
+                                points={data.points}
+                                scenarios={selectedScenarios}
+                                showBase={showBase}
+                                chartType={chartType}
+                            />
+                        </div>
+                    </>
+                )}
+            </section>
+
+            {data && (
+                <section className="bucket-table-card">
+                    <h3 className="bucket-table-title">Ставки по срокам</h3>
+                    <table className="bucket-table">
+                        <thead>
+                        <tr>
+                            <th scope="col">Срок, лет</th>
+                            <th scope="col" className="right">Базовая ставка, %</th>
+                            {selectedScenarios.map((scenario) => (
+                                <th scope="col" key={scenario.id} className="right" style={{ color: scenario.color }}>
+                                    {scenario.name}, %
                                 </th>
-                            );
-                        })}
-                    </tr>
-                    </thead>
-                    <tbody>
-                    {buckets.map((bucket, i) => (
-                        <tr key={bucket.id}>
-                            <td className="mono white">{bucket.label}</td>
-                            <td className="gray">
-                                {bucket.startMonths}-{bucket.endMonths} мес.
-                            </td>
-                            <td className="right gray">{bucket.midpointYears}</td>
-                            <td className="right mono white">
-                                {(currentCurve[i] ?? 0).toFixed(2)}
-                            </td>
-                            {activeScenarios.map((scenarioId) => {
-                                const scenario = scenarios.find((s) => s.id === scenarioId);
-                                const baseVal = currentCurve[i] ?? 0;
-                                const directVal = scenarioCurves[scenarioId]?.[i];
-                                const value =
-                                    directVal !== undefined
-                                        ? directVal
-                                        : baseVal + (scenario?.shifts[i] ?? 0) / 100;
-                                return (
-                                    <td
-                                        key={scenarioId}
-                                        className="right mono"
-                                        style={{ color: scenario?.color }}
-                                    >
-                                        {Number(value).toFixed(2)}
-                                    </td>
-                                );
-                            })}
+                            ))}
                         </tr>
-                    ))}
-                    </tbody>
-                </table>
-            </div>
+                        </thead>
+                        <tbody>
+                        {data.points.map((point) => (
+                            <tr key={point.tenor}>
+                                <td className="mono white">{formatTenor(point.tenor)}</td>
+                                <td className="right mono white">{formatRate(point.baseline)}</td>
+                                {selectedScenarios.map(({ id }) => {
+                                    const rate = point.rates[id];
+                                    return <td key={id} className="right mono">{rate === undefined ? '—' : formatRate(rate)}</td>;
+                                })}
+                            </tr>
+                        ))}
+                        </tbody>
+                    </table>
+                </section>
+            )}
         </div>
     );
 }

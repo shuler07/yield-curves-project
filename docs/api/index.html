@@ -49,8 +49,8 @@
     <h1>Yield Curves API</h1>
     <p>API отдаёт историю кривых бескупонной доходности Мосбиржи. При локальном
       запуске адрес сервера — <code>http://127.0.0.1:8000</code>.</p>
-    <p><a href="http://127.0.0.1:8000/docs">Swagger UI</a> ·
-      <a href="http://127.0.0.1:8000/openapi.json">OpenAPI JSON</a></p>
+    <p><a href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener">Swagger UI</a> ·
+      <a href="http://127.0.0.1:8000/openapi.json" target="_blank" rel="noopener">OpenAPI JSON</a></p>
   </header>
 
   <nav aria-label="Разделы справочника">
@@ -59,13 +59,15 @@
       <li><a href="#response">Формат ответа</a></li>
       <li><a href="#raw">Исходные кривые</a></li>
       <li><a href="#processed">Обработанные кривые</a></li>
+      <li><a href="#etl">Ручной ETL</a></li>
+      <li><a href="#export">Выгрузка кривой</a></li>
       <li><a href="#errors">Загрузка и ошибки</a></li>
     </ul>
   </nav>
 
   <section id="request">
     <h2>Формат запроса</h2>
-    <p>Оба эндпоинта используют <code>GET</code> с параметрами в строке запроса.
+    <p>Эндпоинты кривых используют <code>GET</code> с параметрами в строке запроса.
       Тело запроса отсутствует.</p>
     <table>
       <thead>
@@ -76,6 +78,7 @@
         <tr><th scope="row"><code>date_from</code></th><td><code>YYYY-MM-DD</code></td><td>Начало диапазона включительно.</td></tr>
         <tr><th scope="row"><code>date_to</code></th><td><code>YYYY-MM-DD</code></td><td>Конец диапазона включительно.</td></tr>
         <tr><th scope="row"><code>scenario_version</code></th><td>Строка, 1–64 символа</td><td>Необязательный идентификатор версии стресс-сценариев. Применяется к <code>/curves/processed</code>.</td></tr>
+        <tr><th scope="row"><code>load_missing</code></th><td><code>true</code> или <code>false</code></td><td>Для <code>/curves/processed</code> по умолчанию <code>true</code>. При <code>false</code> ответ строится из сохранённых данных.</td></tr>
       </tbody>
     </table>
     <p>Передайте <code>date</code> отдельно или пару <code>date_from</code> и
@@ -194,12 +197,66 @@ curl 'http://127.0.0.1:8000/curves/processed?date=2026-10-30&amp;scenario_versio
 }</code></pre>
   </section>
 
+  <section id="etl">
+    <h2><code>POST /etl/runs</code></h2>
+    <p>Запускает загрузку и расчёт за выбранную дату, включая повторный сбор уже
+      сохранённой даты. Передайте <code>curve_date</code> в JSON в формате
+      <code>YYYY-MM-DD</code>. Допустимы даты с 1 января 2014 года по текущую
+      дату в Москве включительно.</p>
+    <pre><code>curl 'http://127.0.0.1:8000/etl/runs' \
+  -H 'Content-Type: application/json' \
+  -d '{"curve_date":"2026-10-30"}'</code></pre>
+    <p>API ждёт завершения запуска и возвращает <code>200</code> с итоговым статусом
+      <code>success</code>, <code>no_data</code>, <code>failed</code> или
+      <code>partial_success</code>. Поле <code>snapshot_count</code> содержит число
+      сохранённых снимков, <code>rows_saved</code> — число записанных строк,
+      включая обновления. По <code>etl_run_id</code> можно найти запуск в журнале.</p>
+    <pre><code>{
+  "curve_date": "2026-10-30",
+  "etl_run_id": "e2bdcb6e-466f-4feb-883e-7547cf36130d",
+  "status": "success",
+  "snapshot_count": 1,
+  "rows_saved": 145
+}</code></pre>
+    <p>Некорректная дата даёт <code>422</code>, недоступная БД — <code>503</code>,
+      истёкшее ожидание параллельного сбора — <code>504</code>.</p>
+  </section>
+
+  <section id="export">
+    <h2><code>GET /curves/export</code></h2>
+    <p>Скачивает выбранные кривые из последних доступных снимков за каждый день.
+      Передайте <code>date</code> для одной даты или <code>date_from</code> и
+      <code>date_to</code> для периода в формате <code>YYYY-MM-DD</code>.
+      Обе границы включены. Для каждого типа повторите параметр <code>curve</code>
+      со значением <code>raw</code>, <code>Baseline</code> или именем стресс-сценария.
+      В <code>format</code> передайте <code>csv</code> или <code>xlsx</code>.
+      По умолчанию выгружается базовая кривая в CSV.</p>
+    <pre><code>curl -OJ 'http://127.0.0.1:8000/curves/export?date_from=2026-10-29&amp;date_to=2026-10-30&amp;curve=raw&amp;curve=Baseline&amp;format=xlsx'</code></pre>
+    <p>В обоих форматах сроки указаны в годах (<code>tenor_years</code>), ставки —
+      в процентах (<code>yield_rate_pct</code>). В CSV используется UTF-8 с BOM и
+      разделитель <code>;</code>. В рассчитанных кривых есть версия сценария,
+      коэффициент дисконтирования и признаки интерполяции и экстраполяции
+      со значениями <code>yes</code> и <code>no</code>. Смешанная выгрузка указывает
+      <code>raw</code> в столбце <code>scenario</code> у исходных точек и оставляет
+      остальные расчётные столбцы для них пустыми.</p>
+    <p>Выгрузка читает PostgreSQL. Пропуск в будний день даёт <code>404</code>
+      с первой датой пропуска. Суббота и воскресенье входят в выгрузку при наличии
+      всех выбранных кривых. Если весь период пуст, API возвращает <code>404</code>.</p>
+
+    <h3><code>GET /curves/availability</code></h3>
+    <p>Принимает те же параметры дат и возвращает списки <code>raw_dates</code> и
+      <code>processed_dates</code>. Во втором списке только даты с полным набором
+      рассчитанных кривых. Дашборд использует списки для подсветки календарей.</p>
+  </section>
+
   <section id="errors">
     <h2>Загрузка и ошибки</h2>
     <p>Если по запрошенным датам нет данных, оба эндпоинта запускают ETL и ждут
       результата. Для <code>/curves/processed</code> дата без полного снимка
       тоже считается пропущенной. При успешной загрузке ETL сохраняет исходные
       и обработанные кривые даже при запросе к <code>/curves/raw</code>.</p>
+    <p>Дашборд запрашивает <code>/curves/processed</code> с <code>load_missing=false</code>.
+      Для пустой даты он показывает «Нет данных» и предлагает ручной запуск ETL.</p>
     <p>При отсутствии котировок API возвращает <code>200</code>, доступные снимки
       и список оставшихся пропусков. Если весь диапазон пуст, <code>snapshots</code>
       равен <code>[]</code>.</p>

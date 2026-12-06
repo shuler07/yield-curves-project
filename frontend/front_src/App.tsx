@@ -1,58 +1,55 @@
-import { useState } from 'react';
-import { BarChart3, Activity, TrendingUp } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BarChart3, BookOpen, TrendingUp } from 'lucide-react';
 import Dashboard from './components/Dashboard';
+import apiDocsUrl from '../../docs/api/index.html?url&no-inline';
 import './styles/App.css';
 
-type Tab = 'dashboard'
-
 function App() {
-    const [activeTab, setActiveTab] = useState<Tab>('dashboard');
+    const [showDocs, setShowDocs] = useState(() => window.location.hash === '#docs');
+
+    useEffect(() => {
+        const updatePage = () => setShowDocs(window.location.hash === '#docs');
+        window.addEventListener('hashchange', updatePage);
+        return () => window.removeEventListener('hashchange', updatePage);
+    }, []);
 
     return (
         <div className="app">
-            {/* Navigation */}
-            <nav className="nav">
+            <header className="nav">
                 <div className="nav-container">
                     <div className="nav-content">
                         <div className="nav-brand">
                             <div className="nav-logo">
-                                <TrendingUp className="nav-logo-icon" />
+                                <TrendingUp className="nav-logo-icon" aria-hidden="true" />
                             </div>
-                            <div>
-                                <h1 className="nav-title">IRRBB Monitor</h1>
-                                <p className="nav-subtitle">Interest Rate Risk in the Banking Book</p>
-                            </div>
+                            <h1 className="nav-title">IRRBB Monitor</h1>
                         </div>
-                        <div className="nav-tabs">
-                            <button
-                                onClick={() => setActiveTab('dashboard')}
-                                className={`nav-tab ${activeTab === 'dashboard' ? 'active' : ''}`}
-                            >
-                                <BarChart3 className="nav-tab-icon" />
-                                <span className="nav-tab-text">Дашборд</span>
-                            </button>
-                        </div>
-                        <div className="nav-status">
-                            <Activity className="nav-status-icon" />
-                            <span className="nav-status-text">Online</span>
-                        </div>
+                        <nav className="nav-tabs" aria-label="Разделы">
+                            <a href="#dashboard" className={`nav-tab ${showDocs ? '' : 'active'}`}
+                                aria-current={showDocs ? undefined : 'page'}>
+                                <BarChart3 className="nav-tab-icon" aria-hidden="true" />
+                                Дашборд
+                            </a>
+                            <a href="#docs" className={`nav-tab ${showDocs ? 'active' : ''}`}
+                                aria-current={showDocs ? 'page' : undefined}>
+                                <BookOpen className="nav-tab-icon" aria-hidden="true" />
+                                Документация
+                            </a>
+                        </nav>
                     </div>
                 </div>
-            </nav>
+            </header>
 
             <main className="main">
-                {activeTab === 'dashboard' && <Dashboard />}
+                <Dashboard visible={!showDocs} />
+                {showDocs && (
+                    <iframe
+                        className="documentation-page"
+                        title="Справочник Yield Curves API"
+                        src={apiDocsUrl}
+                    />
+                )}
             </main>
-
-            {/* Footer */}
-            <footer className="footer">
-                <div className="footer-container">
-                    <div className="footer-content">
-                        <span>IRRBB Monitor v1.0 • Базель III/IV • 19 бакетов • 6 стресс-сценариев</span>
-                        <span>Данные: MOEX ISS API • Обновлено: 15.01.2026</span>
-                    </div>
-                </div>
-            </footer>
         </div>
     );
 }

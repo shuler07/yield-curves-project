@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.api.routes import router
+from src.api.routes import etl_router, router
 from src.api.settings import Settings
 from src.etl.scheduler import EtlScheduler
 
@@ -30,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Yield Curves API", version="1.0.0", lifespan=lifespan)
     app.state.settings = settings
     app.include_router(router)
+    app.include_router(etl_router)
 
     @app.exception_handler(SQLAlchemyError)
     async def database_error(request: Request, exc: SQLAlchemyError):

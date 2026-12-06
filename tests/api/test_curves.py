@@ -205,4 +205,7 @@ def test_database_errors_are_503_and_openapi_has_both_routes():
         assert set(http.get("/openapi.json").json()["paths"]) == {
             "/curves/raw",
             "/curves/processed",
+            "/curves/availability",
+            "/curves/export",
+            "/etl/runs",
         }

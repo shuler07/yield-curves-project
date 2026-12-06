@@ -1,5 +1,6 @@
 from datetime import date, time
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -49,3 +50,20 @@ class ProcessedHistoryResponse(BaseModel):
     date_to: date
     missing_dates: list[date]
     snapshots: list[ProcessedSnapshotResponse]
+
+
+class CurveAvailability(BaseModel):
+    raw_dates: list[date]
+    processed_dates: list[date]
+
+
+class ManualEtlRequest(BaseModel):
+    curve_date: date
+
+
+class ManualEtlResponse(BaseModel):
+    curve_date: date
+    etl_run_id: UUID
+    status: Literal["success", "no_data", "failed", "partial_success"]
+    snapshot_count: int
+    rows_saved: int

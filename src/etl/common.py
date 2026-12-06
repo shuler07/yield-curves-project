@@ -39,6 +39,7 @@ TARGET_TERMS = tuple(
     )
 )
 SOURCE_URL = "https://www.moex.com/ru/marketdata/indices/state/g-curve/archive/"
+MIN_SOURCE_DATE = date(2014, 1, 1)
 DEFAULT_DOWNLOADS_DIR = Path(__file__).resolve().parent / "downloads"
 MANIFEST_NAME = "manifest.json"
 OUTPUT_NAME = "merged_zcyc_ranges.csv"

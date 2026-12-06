@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import {
     LineChart,
     Line,
@@ -9,191 +8,68 @@ import {
     Legend,
     ResponsiveContainer,
 } from 'recharts';
-import {
-    BUCKETS,
-    STRESS_SCENARIOS,
-    type StressScenario,
-} from '../data/mockData';
-import type { BucketInfo } from './yieldCurveApi';
+import { formatRate, formatTenor, type CurvePoint, type StressScenario } from './yieldCurveApi';
 import '../styles/YieldCurveChart.css';
 
 interface YieldCurveChartProps {
-    baseCurve: number[];
-    scenarioCurves?: Record<string, number[]>;
-    scenarios?: StressScenario[];
-    buckets?: BucketInfo[];
-    activeScenarios: string[];
+    points: CurvePoint[];
+    scenarios: StressScenario[];
     showBase: boolean;
     chartType: 'step' | 'scatter';
 }
 
-interface DataPoint {
-    x: number;
-    label: string;
-    base: number;
-    [key: string]: number | string;
-}
-
-export default function YieldCurveChart({
-                                            baseCurve,
-                                            scenarioCurves,
-                                            scenarios = STRESS_SCENARIOS,
-                                            buckets = BUCKETS,
-                                            activeScenarios,
-                                            showBase,
-                                            chartType,
-                                        }: YieldCurveChartProps) {
-    const chartData = useMemo(() => {
-        return buckets.map((bucket, i) => {
-            const baseVal = baseCurve[i] ?? 0;
-            const point: DataPoint = {
-                x: bucket.midpointYears,
-                label: bucket.label,
-                base: baseVal,
-            };
-
-            activeScenarios.forEach((scenarioId) => {
-                const scenario = scenarios.find((s) => s.id === scenarioId);
-                if (!scenario) return;
-
-                const directCurve = scenarioCurves?.[scenarioId];
-                const value =
-                    directCurve && directCurve[i] !== undefined
-                        ? directCurve[i]
-                        : baseVal + (scenario.shifts[i] ?? 0) / 100;
-
-                point[scenarioId] = +Number(value).toFixed(2);
-            });
-
-            return point;
-        });
-    }, [buckets, baseCurve, scenarioCurves, scenarios, activeScenarios]);
-
-    const activeScenarioObjects = useMemo(() => {
-        return scenarios.filter((s) => activeScenarios.includes(s.id));
-    }, [scenarios, activeScenarios]);
-
-    const xTicks = useMemo(() => buckets.map((b) => b.midpointYears), [buckets]);
-    const maxDomainX = useMemo(() => {
-        const maxVal = Math.max(...xTicks, 42);
-        return Math.ceil(maxVal);
-    }, [xTicks]);
-
-    const CustomTooltip = ({ active, payload, label }: any) => {
-        if (active && payload && payload.length) {
-            const bucket = buckets.find((b) => b.midpointYears === label);
-            return (
-                <div className="chart-tooltip">
-                    <p className="chart-tooltip-title">Бакет: {bucket?.label}</p>
-                    <p className="chart-tooltip-subtitle">
-                        Диапазон: {bucket?.startMonths}-{bucket?.endMonths} мес.
-                    </p>
-                    {payload.map((entry: any, index: number) => {
-                        const labelName =
-                            entry.name === 'base'
-                                ? 'Базовая кривая'
-                                : scenarios.find((s) => s.id === entry.name)?.nameRu ||
-                                entry.name;
-                        const numVal = Number(entry.value ?? 0);
-                        return (
-                            <p
-                                key={index}
-                                style={{ color: entry.color }}
-                                className="chart-tooltip-item"
-                            >
-                                {labelName}: {numVal.toFixed(2)}%
-                            </p>
-                        );
-                    })}
-                </div>
-            );
-        }
-        return null;
-    };
-
-    const renderXAxisTick = (value: number) => {
-        const bucket = buckets.find((b) => b.midpointYears === value);
-        return bucket ? bucket.label : '';
-    };
-
-    const lineType = chartType === 'step' ? 'stepAfter' : 'monotone';
+export default function YieldCurveChart({ points, scenarios, showBase, chartType }: YieldCurveChartProps) {
+    const chartData = points.map(({ tenor, baseline, rates }) => ({ tenor, baseline, ...rates }));
+    const step = chartType === 'step';
 
     return (
         <div className="yield-chart">
             <ResponsiveContainer width="100%" height="100%">
-                <LineChart
-                    data={chartData}
-                    margin={{ top: 20, right: 30, left: 20, bottom: 60 }}
-                >
+                <LineChart data={chartData} margin={{ top: 20, right: 24, left: 12, bottom: 36 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
                     <XAxis
-                        dataKey="x"
+                        dataKey="tenor"
                         type="number"
-                        domain={[0, maxDomainX]}
-                        ticks={xTicks}
-                        tickFormatter={renderXAxisTick}
+                        domain={[0, 'dataMax']}
                         stroke="#9ca3af"
-                        tick={{ fontSize: 10, fill: '#9ca3af' }}
-                        angle={-45}
-                        textAnchor="end"
-                        height={80}
-                        label={{
-                            value: 'Срок (бакеты)',
-                            position: 'insideBottom',
-                            offset: -5,
-                            style: { fill: '#9ca3af', fontSize: 12 },
-                        }}
+                        label={{ value: 'Срок, лет', position: 'insideBottom', offset: -12, fill: '#9ca3af' }}
                     />
                     <YAxis
                         stroke="#9ca3af"
-                        tick={{ fontSize: 11, fill: '#9ca3af' }}
-                        label={{
-                            value: 'Ставка, %',
-                            angle: -90,
-                            position: 'insideLeft',
-                            style: { fill: '#9ca3af', fontSize: 12 },
-                        }}
+                        label={{ value: 'Ставка, %', angle: -90, position: 'insideLeft', fill: '#9ca3af' }}
                         domain={['auto', 'auto']}
                     />
-                    <Tooltip content={<CustomTooltip />} />
-                    <Legend
-                        wrapperStyle={{ paddingTop: '10px' }}
-                        formatter={(value: string) => {
-                            if (value === 'base') return 'Базовая кривая';
-                            const scenario = scenarios.find((s) => s.id === value);
-                            return scenario?.nameRu || value;
-                        }}
+                    <Tooltip
+                        labelFormatter={(value) => `Срок · ${formatTenor(Number(value))}`}
+                        formatter={(value) => `${formatRate(Number(value))} %`}
+                        contentStyle={{ backgroundColor: '#111827', borderColor: '#374151', borderRadius: '0.5rem' }}
+                        labelStyle={{ color: '#e5e7eb' }}
                     />
+                    <Legend />
                     {showBase && (
                         <Line
-                            type={lineType}
-                            dataKey="base"
+                            type="stepAfter"
+                            dataKey="baseline"
+                            name="Базовая кривая"
                             stroke="#f8fafc"
+                            strokeOpacity={step ? 1 : 0}
                             strokeWidth={2.5}
-                            dot={
-                                chartType === 'step'
-                                    ? { fill: '#f8fafc', r: 3 }
-                                    : { fill: '#f8fafc', r: 5, strokeWidth: 2 }
-                            }
-                            name="base"
-                            connectNulls
+                            legendType="circle"
+                            dot={{ fill: '#f8fafc', r: step ? 2.5 : 4.5 }}
                         />
                     )}
-                    {activeScenarioObjects.map((scenario: StressScenario) => (
+                    {scenarios.map(({ id, nameRu, color }) => (
                         <Line
-                            key={scenario.id}
-                            type={lineType}
-                            dataKey={scenario.id}
-                            stroke={scenario.color}
+                            key={id}
+                            type="stepAfter"
+                            dataKey={id}
+                            name={nameRu}
+                            stroke={color}
+                            strokeOpacity={step ? 1 : 0}
+                            legendType="circle"
                             strokeWidth={2}
-                            strokeDasharray={chartType === 'step' ? '5 5' : undefined}
-                            dot={
-                                chartType === 'step'
-                                    ? { fill: scenario.color, r: 2.5 }
-                                    : { fill: scenario.color, r: 4, strokeWidth: 1 }
-                            }
-                            name={scenario.id}
-                            connectNulls
+                            strokeDasharray="5 5"
+                            dot={{ fill: color, r: step ? 2 : 4 }}
                         />
                     ))}
                 </LineChart>
