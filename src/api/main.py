@@ -3,14 +3,16 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.api.routes import etl_router, router
 from src.api.settings import Settings
+from src.db.config import PROJECT_ROOT
 from src.etl.scheduler import EtlScheduler
 
 LOGGER = logging.getLogger(__name__)
+API_REFERENCE = PROJECT_ROOT / "docs" / "api" / "index.html"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -31,6 +33,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.include_router(router)
     app.include_router(etl_router)
+
+    @app.get("/reference", include_in_schema=False)
+    def api_reference():
+        return FileResponse(API_REFERENCE, media_type="text/html")
 
     @app.exception_handler(SQLAlchemyError)
     async def database_error(request: Request, exc: SQLAlchemyError):

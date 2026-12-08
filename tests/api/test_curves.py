@@ -209,3 +209,17 @@ def test_database_errors_are_503_and_openapi_has_both_routes():
             "/curves/export",
             "/etl/runs",
         }
+
+
+@pytest.mark.parametrize("prefix", ["", "/api"])
+def test_reference_and_swagger_are_served_without_frontend(prefix):
+    app = create_app(Settings(scheduler_enabled=False))
+    with TestClient(app, root_path=prefix) as http:
+        reference = http.get(f"{prefix}/reference")
+        assert reference.status_code == 200
+        assert reference.headers["content-type"].startswith("text/html")
+        assert "Yield Curves API" in reference.text
+        assert "$API_BASE/curves/raw" in reference.text
+        swagger = http.get(f"{prefix}/docs")
+        assert swagger.status_code == 200
+        assert f"url: '{prefix}/openapi.json'" in swagger.text

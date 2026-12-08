@@ -3,3 +3,19 @@ pytest>=8.3,<10
 ruff>=0.9,<1
 httpx2>=2,<3
 httpx>=0.27,<1
+
+[Unit]
+Description=Yield Curves API
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+User=yield-curves
+WorkingDirectory=/home/yield-curves/mvp-version
+ExecStartPre=/home/yield-curves/mvp-version/venv/bin/python -m src.db
+ExecStart=/home/yield-curves/mvp-version/venv/bin/python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8000 --root-path /api
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

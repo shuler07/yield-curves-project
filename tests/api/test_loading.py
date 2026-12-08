@@ -152,6 +152,19 @@ def test_manual_run_reports_terminal_outcome(api, status):
     assert calls == [DateRange(DAY, DAY)]
 
 
+def test_raw_data_can_be_read_without_loading_missing_dates(api):
+    http, _, calls, _, _ = api
+    assert http.post("/etl/runs", json={"curve_date": str(DAY)}).json()["status"] == "success"
+    response = http.get(
+        "/curves/raw",
+        params={"date_from": "2026-10-29", "date_to": str(DAY), "load_missing": "false"},
+    )
+    assert response.status_code == 200
+    assert response.json()["missing_dates"] == ["2026-10-29"]
+    assert len(response.json()["snapshots"][0]["points"]) == 12
+    assert calls == [DateRange(DAY, DAY)]
+
+
 @pytest.mark.parametrize("day", ["2013-12-31", "9999-12-31", "2026-02-30"])
 def test_manual_run_rejects_dates_outside_archive(api, day):
     http, _, calls, _, _ = api

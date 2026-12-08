@@ -47,10 +47,11 @@
 <main>
   <header>
     <h1>Yield Curves API</h1>
-    <p>API отдаёт историю кривых бескупонной доходности Мосбиржи. При локальном
-      запуске адрес сервера — <code>http://127.0.0.1:8000</code>.</p>
-    <p><a href="http://127.0.0.1:8000/docs" target="_blank" rel="noopener">Swagger UI</a> ·
-      <a href="http://127.0.0.1:8000/openapi.json" target="_blank" rel="noopener">OpenAPI JSON</a></p>
+    <p>API отдаёт историю кривых бескупонной доходности Мосбиржи. Запросы можно
+      отправлять через <code>curl</code>, Postman или из программы.</p>
+    <p><a href="http://127.0.0.1:8000/docs" id="swagger-link" target="_blank" rel="noopener">Swagger UI</a> ·
+      <a href="http://127.0.0.1:8000/openapi.json" id="openapi-link" target="_blank" rel="noopener">OpenAPI JSON</a></p>
+    <p id="proxy-reference" hidden><a href="/api/reference" target="_blank" rel="noopener">Открыть справочник по адресу API сервера</a></p>
   </header>
 
   <nav aria-label="Разделы справочника">
@@ -66,7 +67,13 @@
   </nav>
 
   <section id="request">
-    <h2>Формат запроса</h2>
+    <h2>Адрес и формат запроса</h2>
+    <p>Для локального FastAPI используйте <code>http://127.0.0.1:8000</code>.
+      Если приложение развёрнуто за Nginx, добавьте <code>/api</code> к адресу сайта.
+      Например, на сервере HTTPS это будет <code>https://your-host/api</code>.
+      Задайте подходящий адрес в переменной <code>API_BASE</code> перед запуском
+      примеров.</p>
+    <pre><code>API_BASE='<span id="api-base">http://127.0.0.1:8000</span>'</code></pre>
     <p>Эндпоинты кривых используют <code>GET</code> с параметрами в строке запроса.
       Тело запроса отсутствует.</p>
     <table>
@@ -78,14 +85,14 @@
         <tr><th scope="row"><code>date_from</code></th><td><code>YYYY-MM-DD</code></td><td>Начало диапазона включительно.</td></tr>
         <tr><th scope="row"><code>date_to</code></th><td><code>YYYY-MM-DD</code></td><td>Конец диапазона включительно.</td></tr>
         <tr><th scope="row"><code>scenario_version</code></th><td>Строка, 1–64 символа</td><td>Необязательный идентификатор версии стресс-сценариев. Применяется к <code>/curves/processed</code>.</td></tr>
-        <tr><th scope="row"><code>load_missing</code></th><td><code>true</code> или <code>false</code></td><td>Для <code>/curves/processed</code> по умолчанию <code>true</code>. При <code>false</code> ответ строится из сохранённых данных.</td></tr>
+        <tr><th scope="row"><code>load_missing</code></th><td><code>true</code> или <code>false</code></td><td>Для <code>/curves/raw</code> и <code>/curves/processed</code> по умолчанию <code>true</code>. При <code>false</code> ответ строится из сохранённых данных.</td></tr>
       </tbody>
     </table>
     <p>Передайте <code>date</code> отдельно или пару <code>date_from</code> и
       <code>date_to</code>. Начало диапазона должно быть не позже конца.</p>
-    <pre><code>curl 'http://127.0.0.1:8000/curves/raw?date=2026-10-30'
-curl 'http://127.0.0.1:8000/curves/processed?date_from=2026-10-26&amp;date_to=2026-10-30'
-curl 'http://127.0.0.1:8000/curves/processed?date=2026-10-30&amp;scenario_version=irrbb_v1_a6a304e2d32aba4c'</code></pre>
+    <pre><code>curl "$API_BASE/curves/raw?date=2026-10-30&amp;load_missing=false"
+curl "$API_BASE/curves/processed?date_from=2026-10-26&amp;date_to=2026-10-30&amp;load_missing=false"
+curl "$API_BASE/curves/processed?date=2026-10-30&amp;scenario_version=irrbb_v1_a6a304e2d32aba4c&amp;load_missing=false"</code></pre>
   </section>
 
   <section id="response">
@@ -203,7 +210,7 @@ curl 'http://127.0.0.1:8000/curves/processed?date=2026-10-30&amp;scenario_versio
       сохранённой даты. Передайте <code>curve_date</code> в JSON в формате
       <code>YYYY-MM-DD</code>. Допустимы даты с 1 января 2014 года по текущую
       дату в Москве включительно.</p>
-    <pre><code>curl 'http://127.0.0.1:8000/etl/runs' \
+    <pre><code>curl "$API_BASE/etl/runs" \
   -H 'Content-Type: application/json' \
   -d '{"curve_date":"2026-10-30"}'</code></pre>
     <p>API ждёт завершения запуска и возвращает <code>200</code> с итоговым статусом
@@ -231,7 +238,7 @@ curl 'http://127.0.0.1:8000/curves/processed?date=2026-10-30&amp;scenario_versio
       со значением <code>raw</code>, <code>Baseline</code> или именем стресс-сценария.
       В <code>format</code> передайте <code>csv</code> или <code>xlsx</code>.
       По умолчанию выгружается базовая кривая в CSV.</p>
-    <pre><code>curl -OJ 'http://127.0.0.1:8000/curves/export?date_from=2026-10-29&amp;date_to=2026-10-30&amp;curve=raw&amp;curve=Baseline&amp;format=xlsx'</code></pre>
+    <pre><code>curl -OJ "$API_BASE/curves/export?date_from=2026-10-29&amp;date_to=2026-10-30&amp;curve=raw&amp;curve=Baseline&amp;format=xlsx"</code></pre>
     <p>В обоих форматах сроки указаны в годах (<code>tenor_years</code>), ставки —
       в процентах (<code>yield_rate_pct</code>). В CSV используется UTF-8 с BOM и
       разделитель <code>;</code>. В рассчитанных кривых есть версия сценария,
@@ -251,9 +258,9 @@ curl 'http://127.0.0.1:8000/curves/processed?date=2026-10-30&amp;scenario_versio
 
   <section id="errors">
     <h2>Загрузка и ошибки</h2>
-    <p>Если по запрошенным датам нет данных, оба эндпоинта запускают ETL и ждут
-      результата. Для <code>/curves/processed</code> дата без полного снимка
-      тоже считается пропущенной. При успешной загрузке ETL сохраняет исходные
+    <p>При <code>load_missing=true</code> эндпоинты запускают ETL и ждут
+      результата, если по запрошенным датам нет данных. Для <code>/curves/processed</code>
+      дата без полного снимка тоже считается пропущенной. При успешной загрузке ETL сохраняет исходные
       и обработанные кривые даже при запросе к <code>/curves/raw</code>.</p>
     <p>Дашборд запрашивает <code>/curves/processed</code> с <code>load_missing=false</code>.
       Для пустой даты он показывает «Нет данных» и предлагает ручной запуск ETL.</p>
@@ -294,5 +301,18 @@ curl 'http://127.0.0.1:8000/curves/processed?date=2026-10-30&amp;scenario_versio
       кривых.</p>
   </section>
 </main>
+<script>
+  const suffix = '/reference';
+  if (location.pathname.endsWith(suffix)) {
+    const apiBase = location.origin + location.pathname.slice(0, -suffix.length);
+    document.getElementById('api-base').textContent = apiBase;
+    document.getElementById('swagger-link').href = apiBase + '/docs';
+    document.getElementById('openapi-link').href = apiBase + '/openapi.json';
+  } else if (location.protocol === 'https:' || location.protocol === 'http:') {
+    document.getElementById('proxy-reference').hidden = false;
+    document.getElementById('swagger-link').textContent = 'Swagger UI (локально)';
+    document.getElementById('openapi-link').textContent = 'OpenAPI JSON (локально)';
+  }
+</script>
 </body>
 </html>

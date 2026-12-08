@@ -61,10 +61,19 @@ def requested_dates(
 Dates = Annotated[DateRange, Depends(requested_dates)]
 Database = Annotated[Session, Depends(get_db)]
 Loader = Annotated[Callable, Depends(get_history_loader)]
+LoadMissing = Annotated[bool, Query(description="Загрузить пропуски с MOEX")]
 
 
 @router.get("/raw", response_model=RawHistoryResponse, summary="Исходные ставки MOEX")
-def raw_curves(dates: Dates, session: Database, request: Request, loader: Loader):
+def raw_curves(
+    dates: Dates,
+    session: Database,
+    request: Request,
+    loader: Loader,
+    load_missing: LoadMissing = True,
+):
+    if not load_missing:
+        return read_raw_curves(dates, session)
     return loader(
         partial(read_raw_curves, dates, session),
         session,
@@ -111,7 +120,7 @@ def processed_curves(
     request: Request,
     loader: Loader,
     scenario_version: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
-    load_missing: Annotated[bool, Query(description="Загрузить пропуски с MOEX")] = True,
+    load_missing: LoadMissing = True,
 ):
     if not load_missing:
         return read_processed_curves(dates, session, scenario_version)
