@@ -1,4 +1,4 @@
-from datetime import date, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
@@ -67,3 +67,26 @@ class ManualEtlResponse(BaseModel):
     status: Literal["success", "no_data", "failed", "partial_success"]
     snapshot_count: int
     rows_saved: int
+
+
+class EtlRunEntry(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    run_type: Literal["manual", "scheduled"]
+    date_from: date
+    date_to: date
+    started_at: datetime
+    finished_at: datetime | None
+    status: Literal[
+        "running", "success", "partial_success", "failed", "skipped_calendar", "no_data"
+    ]
+    rows_processed: int
+    rows_saved: int
+    reason: str | None
+    error: str | None
+
+
+class EtlRunHistory(BaseModel):
+    runs: list[EtlRunEntry]
+    has_more: bool

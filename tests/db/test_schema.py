@@ -110,6 +110,7 @@ def test_schema_migrates_existing_data_and_round_trips(migrated_db):
         "stress_shocks",
         "raw_curve_points",
         "processed_curve_points",
+        "user_scenario_versions",
     }
     with engine.connect() as connection:
         assert connection.scalar(select(func.count()).select_from(RawCurvePoint)) == 1

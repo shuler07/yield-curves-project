@@ -60,7 +60,8 @@
       <li><a href="#response">Формат ответа</a></li>
       <li><a href="#raw">Исходные кривые</a></li>
       <li><a href="#processed">Обработанные кривые</a></li>
-      <li><a href="#etl">Ручной ETL</a></li>
+      <li><a href="#etl">Запуск и история ETL</a></li>
+      <li><a href="#scenarios">Пользовательские сценарии</a></li>
       <li><a href="#export">Выгрузка кривой</a></li>
       <li><a href="#errors">Загрузка и ошибки</a></li>
     </ul>
@@ -227,6 +228,33 @@ curl "$API_BASE/curves/processed?date=2026-10-30&amp;scenario_version=irrbb_v1_a
 }</code></pre>
     <p>Некорректная дата даёт <code>422</code>, недоступная БД — <code>503</code>,
       истёкшее ожидание параллельного сбора — <code>504</code>.</p>
+    <h3><code>GET /etl/runs</code></h3>
+    <p>Возвращает журнал от новых запусков к старым. <code>limit</code> задаёт размер страницы
+      от 1 до 100 (по умолчанию 25), <code>offset</code> — смещение. В ответе <code>runs</code>
+      содержит даты данных, время начала и завершения, статус, счётчики строк и подробности ошибок.
+      <code>has_more</code> показывает, есть ли следующая страница.</p>
+  </section>
+
+  <section id="scenarios">
+    <h2>Пользовательские сценарии</h2>
+    <p><code>POST /scenarios/calculate</code> принимает массив <code>buckets</code>.
+      Каждый бакет задаёт полуоткрытый интервал <code>[start_years, end_years)</code>
+      и параметры <code>rate_pct</code> (проценты) и <code>shift_bps</code> (базисные пункты).
+      Бакеты могут соприкасаться, а пересечения дают <code>422</code>. Результат
+      <code>stressed_rate_pct</code> равен <code>rate_pct + shift_bps / 100</code>.</p>
+    <pre><code>{
+  "buckets": [{"start_years":"0","end_years":"1","rate_pct":"12.5","shift_bps":"-75"}]
+}</code></pre>
+    <ul>
+      <li><code>POST /scenarios</code> сохраняет первую версию. К параметрам расчёта добавьте
+        <code>name</code> и <code>curve_date</code> в формате <code>YYYY-MM-DD</code>.</li>
+      <li><code>GET /scenarios</code> выдаёт текущие версии сценариев.</li>
+      <li><code>GET /scenarios/{scenario_id}/versions</code> выдаёт параметры всех версий сценария.</li>
+      <li><code>PUT /scenarios/{scenario_id}</code> сохраняет новую версию. Передайте
+        <code>expected_version</code> из открытой версии. Если она устарела, API вернёт <code>409</code>.</li>
+      <li><code>GET /scenarios/{scenario_id}/versions/{version}/curve</code> рассчитывает кривую
+        по параметрам сохранённой версии.</li>
+    </ul>
   </section>
 
   <section id="export">

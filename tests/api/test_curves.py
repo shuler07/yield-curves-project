@@ -191,7 +191,7 @@ def test_invalid_dates_are_rejected_before_database_access(path, params):
         assert http.get(f"/curves/{path}", params=params).status_code == 422
 
 
-def test_database_errors_are_503_and_openapi_has_both_routes():
+def test_database_errors_are_503_and_openapi_lists_api_routes():
     app = create_app(Settings(scheduler_enabled=False))
 
     def broken():
@@ -202,13 +202,20 @@ def test_database_errors_are_503_and_openapi_has_both_routes():
     with TestClient(app) as http:
         response = http.get("/curves/raw", params={"date": str(DAY)})
         assert response.status_code == 503 and "private" not in response.text
-        assert set(http.get("/openapi.json").json()["paths"]) == {
+        paths = http.get("/openapi.json").json()["paths"]
+        assert set(paths) == {
             "/curves/raw",
             "/curves/processed",
             "/curves/availability",
             "/curves/export",
             "/etl/runs",
+            "/scenarios",
+            "/scenarios/calculate",
+            "/scenarios/{scenario_id}",
+            "/scenarios/{scenario_id}/versions",
+            "/scenarios/{scenario_id}/versions/{version}/curve",
         }
+        assert set(paths["/etl/runs"]) == {"get", "post"}
 
 
 @pytest.mark.parametrize("prefix", ["", "/api"])

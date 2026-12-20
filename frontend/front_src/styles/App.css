@@ -66,6 +66,7 @@
 
 .nav-tabs {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.25rem;
     background-color: #1f2937;
@@ -190,6 +191,10 @@
 }
 
 @media (max-width: 639px) {
+    .nav {
+        position: static;
+    }
+
     .nav-tab-text {
         display: none;
     }

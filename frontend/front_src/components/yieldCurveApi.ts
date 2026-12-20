@@ -22,15 +22,40 @@ interface ProcessedPoint {
     yield_rate: string;
 }
 
-interface ProcessedSnapshot {
+export interface ProcessedSnapshot {
     quote_time: string;
-    curves: { scenario: string; points: ProcessedPoint[] }[];
+    curves: { scenario: string; scenario_version: string | null; points: ProcessedPoint[] }[];
 }
 
 export interface EtlRun {
     etl_run_id: string;
     status: 'success' | 'no_data' | 'failed' | 'partial_success';
+    snapshot_count: number;
+    rows_saved: number;
 }
+
+export interface EtlRunEntry {
+    id: string;
+    run_type: 'manual' | 'scheduled';
+    date_from: string;
+    date_to: string;
+    started_at: string;
+    finished_at: string | null;
+    status: EtlRun['status'] | 'running' | 'skipped_calendar';
+    rows_processed: number;
+    rows_saved: number;
+    reason: string | null;
+    error: string | null;
+}
+
+export const etlStatusLabels: Record<EtlRunEntry['status'], string> = {
+    running: 'Выполняется',
+    success: 'Завершён',
+    partial_success: 'Завершён частично',
+    failed: 'Ошибка',
+    skipped_calendar: 'Пропущен по календарю',
+    no_data: 'Нет данных',
+};
 
 const scenarioMeta: Record<string, Omit<StressScenario, 'id'>> = {
     Parallel_Up: { name: 'Parallel Up', nameRu: 'Параллельный сдвиг вверх', color: '#ef4444' },
@@ -72,27 +97,45 @@ async function fetchApi(path: string, init?: RequestInit): Promise<Response> {
     const response = await fetch(`/api${path}`, init);
     if (!response.ok) {
         const body = await response.json().catch(() => null);
-        throw new Error(
-            typeof body?.detail === 'string' ? body.detail : `Ошибка API (HTTP ${response.status})`
-        );
+        if (typeof body?.detail === 'string') throw new Error(body.detail);
+        const issue = Array.isArray(body?.detail) ? body.detail[0] : undefined;
+        if (issue?.type === 'value_error' && typeof issue.ctx?.error === 'string' && issue.ctx.error) {
+            throw new Error(issue.ctx.error);
+        }
+        if (typeof issue?.msg === 'string' && issue.msg.startsWith('Value error, ')) {
+            throw new Error(issue.msg.slice('Value error, '.length));
+        }
+        if (typeof issue?.type === 'string' && issue.type.startsWith('decimal_')) {
+            const index = issue.loc?.[2];
+            const prefix = typeof index === 'number' ? `Бакет ${index + 1}` : 'Параметры бакета';
+            throw new Error(`${prefix} · число должно содержать до 6 знаков после запятой и допустимую целую часть.`);
+        }
+        throw new Error(`Ошибка API (HTTP ${response.status})`);
     }
     return response;
 }
 
-async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
     return (await fetchApi(path, init)).json() as Promise<T>;
+}
+
+export async function fetchProcessedSnapshot(
+    date: string,
+    signal?: AbortSignal
+): Promise<ProcessedSnapshot | undefined> {
+    const query = new URLSearchParams({ date, load_missing: 'false' });
+    const { snapshots } = await fetchJson<{ snapshots: ProcessedSnapshot[] }>(
+        `/curves/processed?${query}`, { signal }
+    );
+    // The API orders snapshots by quote time. Display the latest one for the date.
+    return snapshots[snapshots.length - 1];
 }
 
 export async function fetchProcessedCurveByDate(
     date: string,
     signal: AbortSignal
 ): Promise<DashboardCurveData | null> {
-    const query = new URLSearchParams({ date, load_missing: 'false' });
-    const { snapshots } = await fetchJson<{ snapshots: ProcessedSnapshot[] }>(
-        `/curves/processed?${query}`, { signal }
-    );
-    // The API orders snapshots by quote time. Display the latest one for the date.
-    const snapshot = snapshots[snapshots.length - 1];
+    const snapshot = await fetchProcessedSnapshot(date, signal);
     if (!snapshot) return null;
 
     const baseline = snapshot.curves.find((curve) => curve.scenario === 'Baseline');
@@ -130,6 +173,12 @@ export function startEtl(date: string): Promise<EtlRun> {
     });
 }
 
+export function fetchEtlRuns(offset: number, limit: number, signal: AbortSignal) {
+    return fetchJson<{ runs: EtlRunEntry[]; has_more: boolean }>(
+        `/etl/runs?offset=${offset}&limit=${limit}`, { signal, cache: 'no-store' },
+    );
+}
+
 export function fetchCurveAvailability(from: string, to: string, signal: AbortSignal): Promise<CurveAvailability> {
     const query = new URLSearchParams({ date_from: from, date_to: to });
     return fetchJson(`/curves/availability?${query}`, { signal, cache: 'no-store' });
@@ -141,11 +190,16 @@ export async function downloadCurve(
     const query = new URLSearchParams({ date_from: from, date_to: to, format });
     for (const curve of curves) query.append('curve', curve);
     const response = await fetchApi(`/curves/export?${query}`);
-    const url = URL.createObjectURL(await response.blob());
+    const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1]
+        ?? `curves-${from}_${to}.${format}`;
+    saveDownload(await response.blob(), filename);
+}
+
+export function saveDownload(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1]
-        ?? `curves-${from}_${to}.${format}`;
+    link.download = filename;
     document.body.append(link);
     link.click();
     link.remove();

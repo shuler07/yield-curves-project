@@ -32,6 +32,7 @@ export default function Dashboard({ visible }: { visible: boolean }) {
     const [chartType, setChartType] = useState<'step' | 'scatter'>('step');
 
     useEffect(() => {
+        if (!visible) return;
         const controller = new AbortController();
         fetchProcessedCurveByDate(selectedDate, controller.signal).then(
             (data) => {
@@ -44,7 +45,7 @@ export default function Dashboard({ visible }: { visible: boolean }) {
             }
         );
         return () => controller.abort();
-    }, [selectedDate, revision]);
+    }, [selectedDate, revision, visible]);
 
     function changeDate(date: string) {
         if (date === selectedDate) return;

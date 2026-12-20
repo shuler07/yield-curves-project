@@ -20,6 +20,7 @@ from src.api.loading import get_history_loader, run_manual_etl
 from src.api.schemas import (
     CurveAvailability,
     CurveResponse,
+    EtlRunHistory,
     ManualEtlRequest,
     ManualEtlResponse,
     ProcessedHistoryResponse,
@@ -210,6 +211,21 @@ def export_curve(
     if not snapshots:
         raise HTTPException(404, "Нет данных для выгрузки за выбранный период")
     return curve_download(dates, selected, snapshots, file_format)
+
+
+@etl_router.get("/runs", response_model=EtlRunHistory, summary="История запусков ETL")
+def list_etl_runs(
+    session: Database,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    runs = session.scalars(
+        select(EtlRun)
+        .order_by(EtlRun.started_at.desc(), EtlRun.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+    ).all()
+    return {"runs": runs[:limit], "has_more": len(runs) > limit}
 
 
 @etl_router.post(

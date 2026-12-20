@@ -235,3 +235,21 @@ class StressShock(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class UserScenarioVersion(Base):
+    """A saved revision includes its own bucket grid and calculation parameters."""
+
+    __tablename__ = "user_scenario_versions"
+    __table_args__ = (
+        CheckConstraint("version > 0", name="ck_user_scenario_version_positive"),
+    )
+
+    scenario_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    name: Mapped[str] = mapped_column(String(120))
+    curve_date: Mapped[date] = mapped_column(Date)
+    buckets: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

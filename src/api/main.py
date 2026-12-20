@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.api.routes import etl_router, router
+from src.api.scenarios import router as scenarios_router
 from src.api.settings import Settings
 from src.db.config import PROJECT_ROOT
 from src.etl.scheduler import EtlScheduler
@@ -33,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.include_router(router)
     app.include_router(etl_router)
+    app.include_router(scenarios_router)
 
     @app.get("/reference", include_in_schema=False)
     def api_reference():
