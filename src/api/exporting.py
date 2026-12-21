@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, time
 from decimal import Decimal, localcontext
 from io import BytesIO, StringIO
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import Response
 from openpyxl import Workbook
@@ -14,6 +14,9 @@ from openpyxl.utils import get_column_letter
 
 from src.api.schemas import ProcessedPoint, RawPoint
 from src.etl.common import DateRange
+
+if TYPE_CHECKING:
+    from src.api.scenarios import Curve
 
 ExportFormat = Literal["csv", "xlsx"]
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -25,7 +28,7 @@ PROCESSED_HEADERS = (
     "is_interpolated",
     "is_extrapolated",
 )
-ExcelValue = date | time | Decimal | str | None
+ExcelValue = date | time | Decimal | str | int | None
 
 
 @dataclass(frozen=True)
@@ -61,7 +64,10 @@ def _export_rows(
                 yield row
 
 
-def _xlsx(headers, rows, *, row_count: int) -> bytes:
+def _xlsx(
+    headers, rows, *, row_count: int,
+    formats=("yyyy-mm-dd", "hh:mm:ss", "0.000000", "0.00######"),
+) -> bytes:
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet("Curve")
     sheet.sheet_view.showGridLines = False
@@ -74,7 +80,9 @@ def _xlsx(headers, rows, *, row_count: int) -> bytes:
     widths = (15, 14, 16, 20, 18, 30, 23, 20, 20)
     heading = []
     for index, header in enumerate(headers, start=1):
-        sheet.column_dimensions[get_column_letter(index)].width = widths[index - 1]
+        sheet.column_dimensions[get_column_letter(index)].width = max(
+            len(header) + 2, widths[index - 1] if index <= len(widths) else 22
+        )
         cell = WriteOnlyCell(sheet, value=header)
         cell.font = font
         cell.fill = fill
@@ -82,15 +90,14 @@ def _xlsx(headers, rows, *, row_count: int) -> bytes:
         heading.append(cell)
     sheet.append(heading)
 
-    formats = ("yyyy-mm-dd", "hh:mm:ss", "0.000000", "0.00######")
     left_aligned = Alignment(horizontal="left", indent=1)
     for row in rows:
         cells = []
-        for value, number_format in zip(row[:4], formats, strict=True):
+        for value, number_format in zip(row[:len(formats)], formats, strict=True):
             cell = WriteOnlyCell(sheet, value=value)
             cell.number_format = number_format
             cells.append(cell)
-        for value in row[4:]:
+        for value in row[len(formats):]:
             if isinstance(value, str):
                 cell = WriteOnlyCell(sheet, value=value)
                 cell.data_type = "s"
@@ -138,3 +145,54 @@ def curve_download(
         media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}.{file_format}"'},
     )
+
+
+CUSTOM_HEADERS = (
+    "curve_date", "quote_time", "scenario_id", "scenario_name", "scenario_version",
+    "methodology_version", "bucket_index", "lower_years", "upper_years",
+    "absolute_rate_pct", "shock_bps", "stressed_rate_pct", "discount_factor",
+)
+
+
+def _custom_rows(curves: Sequence["Curve"], file_format: ExportFormat):
+    for curve in curves:
+        name = curve.scenario_name
+        if file_format == "csv" and name.lstrip()[:1] in ("=", "+", "-", "@"):
+            name = "'" + name
+        prefix = (
+            curve.curve_date, curve.quote_time, str(curve.scenario_id), name,
+            curve.version, curve.methodology_version,
+        )
+        for point in curve.points:
+            yield prefix + (
+                point.bucket_index, point.lower_years, point.upper_years,
+                point.absolute_rate_pct, point.shock_bps, point.stressed_rate_pct,
+                # Excel only retains 15 significant digits in numeric cells.
+                format(point.discount_factor, "f"),
+            )
+
+
+def custom_curve_download(
+    date_from: date, date_to: date, curves: Sequence["Curve"], file_format: ExportFormat,
+) -> Response:
+    rows = _custom_rows(curves, file_format)
+    if file_format == "csv":
+        output = StringIO(newline="")
+        writer = csv.writer(output, delimiter=";")
+        writer.writerow(CUSTOM_HEADERS)
+        writer.writerows(
+            [format(value, "f") if isinstance(value, Decimal) else value for value in row]
+            for row in rows
+        )
+        content = output.getvalue().encode("utf-8-sig")
+        media_type = "text/csv"
+    else:
+        content = _xlsx(
+            CUSTOM_HEADERS, rows, formats=("yyyy-mm-dd", "hh:mm:ss"),
+            row_count=sum(len(curve.points) for curve in curves),
+        )
+        media_type = XLSX_MEDIA_TYPE
+    filename = f"custom-curves-{date_from}_{date_to}.{file_format}"
+    return Response(content, media_type=media_type, headers={
+        "Content-Disposition": f'attachment; filename="{filename}"',
+    })

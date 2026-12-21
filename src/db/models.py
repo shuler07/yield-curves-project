@@ -237,19 +237,53 @@ class StressShock(Base):
     )
 
 
+class UserScenario(Base):
+    __tablename__ = "user_scenarios"
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+
+
 class UserScenarioVersion(Base):
     """A saved revision includes its own bucket grid and calculation parameters."""
 
     __tablename__ = "user_scenario_versions"
     __table_args__ = (
         CheckConstraint("version > 0", name="ck_user_scenario_version_positive"),
+        CheckConstraint(
+            "legacy_grid OR valid_user_scenario_grid(buckets)", name="ck_user_scenario_version_grid",
+        ),
     )
 
-    scenario_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    scenario_id: Mapped[UUID] = mapped_column(
+        ForeignKey("user_scenarios.id", name="fk_user_scenario_version_scenario", ondelete="RESTRICT"),
+        primary_key=True,
+    )
     version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text)
+    legacy_grid: Mapped[bool] = mapped_column(Boolean, server_default=false())
     curve_date: Mapped[date] = mapped_column(Date)
     buckets: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class UserScenarioCurve(Base):
+    """Immutable calculation for a scenario version and valuation date/time."""
+
+    __tablename__ = "user_scenario_curves"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["scenario_id", "version"], ["user_scenario_versions.scenario_id", "user_scenario_versions.version"],
+            name="fk_user_scenario_curve_version", ondelete="RESTRICT",
+        ),
+    )
+
+    scenario_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    curve_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    quote_time: Mapped[time] = mapped_column(Time(timezone=False), primary_key=True)
+    methodology_version: Mapped[str] = mapped_column(String(64))
+    points: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)

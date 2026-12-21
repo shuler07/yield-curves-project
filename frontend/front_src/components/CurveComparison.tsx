@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { getMoscowDate } from './DateSelector';
 import SeriesChart, { bucketSeries, type ChartSeries } from './SeriesChart';
-import { fetchSavedCurve, maxTenor, type BucketResult } from './scenarioApi';
+import { calculateSavedCurve, maxTenor, type BucketResult } from './scenarioApi';
 import { useScenarioCatalog, useScenarioVersions } from './useScenarioCatalog';
 import { exportCurveOptions, fetchProcessedSnapshot, saveDownload, type ProcessedSnapshot } from './yieldCurveApi';
 
@@ -13,7 +13,7 @@ type Curve = {
     color: string;
 } & (
     { kind: 'standard'; quoteTime: string; version: string | null; points: ProcessedSnapshot['curves'][number]['points'] }
-    | { kind: 'custom'; version: number; buckets: BucketResult[] }
+    | { kind: 'custom'; scenarioId: string; version: number; quoteTime: string; buckets: BucketResult[] }
 );
 
 type NewCurve = Omit<Extract<Curve, { kind: 'standard' }>, 'color'>
@@ -36,17 +36,17 @@ function filterCurve(curve: Curve, min: number, max: number) {
             if (tenor < min || tenor > max) continue;
             const rate = Number(point.yield_rate) * 100;
             series.points.push({ tenor, rate });
-            rows.push([...fields, point.tenor, '', '', rate.toFixed(8)]);
+            rows.push([...fields, point.tenor, '', '', rate.toFixed(8), point.discount_factor]);
         }
     } else {
-        const fields = [curve.date, '', 'custom', csvText(curve.name), curve.id.split(':')[1], curve.version];
+        const fields = [curve.date, curve.quoteTime, 'custom', csvText(curve.name), curve.scenarioId, curve.version];
         const segments = [];
         for (const bucket of curve.buckets) {
-            const start = Math.max(min, Number(bucket.start_years));
-            const end = Math.min(max, Number(bucket.end_years));
+            const start = Math.max(min, Number(bucket.lower_years));
+            const end = Math.min(max, Number(bucket.upper_years));
             if (start >= end) continue;
             segments.push({ start, end, rate: Number(bucket.stressed_rate_pct) });
-            rows.push([...fields, '', start, end, bucket.stressed_rate_pct]);
+            rows.push([...fields, bucket.tenor_years, start, end, bucket.stressed_rate_pct, bucket.discount_factor]);
         }
         series.points = bucketSeries(segments);
         series.bucketed = true;
@@ -59,6 +59,7 @@ export default function CurveComparison() {
     const [code, setCode] = useState('Baseline');
     const [scenarioId, setScenarioId] = useState('');
     const [version, setVersion] = useState<number>();
+    const [customDate, setCustomDate] = useState('');
     const [curves, setCurves] = useState<Curve[]>([]);
     const [hidden, setHidden] = useState<string[]>([]);
     const [minimum, setMinimum] = useState('');
@@ -118,11 +119,12 @@ export default function CurveComparison() {
         setError('');
         setPending(true);
         try {
-            const result = await fetchSavedCurve(selected);
+            const result = await calculateSavedCurve(selected, customDate || selected.curve_date);
             addCurve({
-                id: `custom:${selected.scenario_id}:${selected.version}`, kind: 'custom', name: selected.name,
-                label: `${selected.name} · ${selected.curve_date} · вер. ${selected.version}`,
-                date: selected.curve_date, version: selected.version, buckets: result.buckets,
+                id: `custom:${selected.scenario_id}:${selected.version}:${result.curve_date}`,
+                kind: 'custom', name: selected.name, scenarioId: selected.scenario_id,
+                label: `${selected.name} · ${result.curve_date} · вер. ${selected.version}`,
+                date: result.curve_date, quoteTime: result.quote_time, version: selected.version, buckets: result.points,
             });
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : 'Не удалось загрузить сценарий.');
@@ -132,7 +134,7 @@ export default function CurveComparison() {
     }
 
     function exportSelection() {
-        const header = 'curve_date;quote_time;curve_type;scenario;scenario_id;scenario_version;tenor_years;start_years;end_years;yield_rate_pct';
+        const header = 'curve_date;quote_time;curve_type;scenario;scenario_id;scenario_version;tenor_years;start_years;end_years;yield_rate_pct;discount_factor';
         const lines = visible.flatMap(({ rows }) => rows.map((row) => row.join(';')));
         saveDownload(new Blob(['\uFEFF', [header, ...lines].join('\r\n'), '\r\n'], {
             type: 'text/csv;charset=utf-8',
@@ -163,18 +165,18 @@ export default function CurveComparison() {
                     <div className="workspace-fields">
                         <label>Сценарий
                             <select value={scenarioId} disabled={pending || !catalog || 'error' in catalog}
-                                onChange={(event) => { setScenarioId(event.target.value); setVersion(undefined); }}>
+                                onChange={(event) => { setScenarioId(event.target.value); setVersion(undefined); setCustomDate(''); }}>
                                 <option value="">{catalog ? 'Выберите сценарий' : 'Загрузка…'}</option>
                                 {catalog && 'data' in catalog && catalog.data.map((scenario) => (
                                     <option key={scenario.scenario_id} value={scenario.scenario_id}>
-                                        {scenario.name} · {scenario.curve_date}
+                                        {scenario.name} · {scenario.curve_date}{scenario.is_active ? '' : ' (архив)'}
                                     </option>
                                 ))}
                             </select>
                         </label>
                         <label>Версия
                             <select disabled={pending || !selected} value={selected?.version ?? ''}
-                                onChange={(event) => setVersion(Number(event.target.value))}>
+                                onChange={(event) => { setVersion(Number(event.target.value)); setCustomDate(''); }}>
                                 {!selected && <option value="">—</option>}
                                 {revisions.map((revision) => (
                                     <option key={revision.version} value={revision.version}>
@@ -182,6 +184,11 @@ export default function CurveComparison() {
                                     </option>
                                 ))}
                             </select>
+                        </label>
+                        <label>Дата расчёта
+                            <input type="date" disabled={pending || !selected} required
+                                value={customDate || selected?.curve_date || ''}
+                                onChange={(event) => setCustomDate(event.target.value)} />
                         </label>
                     </div>
                     {catalog && 'error' in catalog && <p className="workspace-error" role="alert">{catalog.error}</p>}

@@ -20,6 +20,7 @@ export interface DashboardCurveData {
 interface ProcessedPoint {
     tenor: string;
     yield_rate: string;
+    discount_factor: string;
 }
 
 export interface ProcessedSnapshot {
@@ -189,9 +190,13 @@ export async function downloadCurve(
 ): Promise<void> {
     const query = new URLSearchParams({ date_from: from, date_to: to, format });
     for (const curve of curves) query.append('curve', curve);
-    const response = await fetchApi(`/curves/export?${query}`);
+    return downloadApiFile(`/curves/export?${query}`, `curves-${from}_${to}.${format}`);
+}
+
+export async function downloadApiFile(path: string, fallbackFilename: string): Promise<void> {
+    const response = await fetchApi(path);
     const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1]
-        ?? `curves-${from}_${to}.${format}`;
+        ?? fallbackFilename;
     saveDownload(await response.blob(), filename);
 }
 

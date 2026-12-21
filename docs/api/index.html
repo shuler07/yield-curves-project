@@ -237,23 +237,32 @@ curl "$API_BASE/curves/processed?date=2026-10-30&amp;scenario_version=irrbb_v1_a
 
   <section id="scenarios">
     <h2>Пользовательские сценарии</h2>
-    <p><code>POST /scenarios/calculate</code> принимает массив <code>buckets</code>.
-      Каждый бакет задаёт полуоткрытый интервал <code>[start_years, end_years)</code>
-      и параметры <code>rate_pct</code> (проценты) и <code>shift_bps</code> (базисные пункты).
-      Бакеты могут соприкасаться, а пересечения дают <code>422</code>. Результат
-      <code>stressed_rate_pct</code> равен <code>rate_pct + shift_bps / 100</code>.</p>
+    <p><code>POST /custom/scenarios/calculate</code> принимает массив <code>buckets</code>
+      и возвращает <code>points</code> с заданной ставкой, стресс-ставкой и коэффициентом дисконтирования.
+      Сетка начинается с нуля и идёт без разрывов до последней границы, максимум 100 лет.
+      Интервал включает начальную границу. Конечная входит в последний бакет.
+      Стресс-ставка равна <code>absolute_rate_pct + shock_bps / 100</code>.
+      Для расчёта DF используется ставка в долях и верхняя граница бакета.</p>
     <pre><code>{
-  "buckets": [{"start_years":"0","end_years":"1","rate_pct":"12.5","shift_bps":"-75"}]
+  "buckets": [{"lower_years":0,"upper_years":1,"absolute_rate_pct":12.5,"shock_bps":-75}]
 }</code></pre>
     <ul>
-      <li><code>POST /scenarios</code> сохраняет первую версию. К параметрам расчёта добавьте
-        <code>name</code> и <code>curve_date</code> в формате <code>YYYY-MM-DD</code>.</li>
-      <li><code>GET /scenarios</code> выдаёт текущие версии сценариев.</li>
-      <li><code>GET /scenarios/{scenario_id}/versions</code> выдаёт параметры всех версий сценария.</li>
-      <li><code>PUT /scenarios/{scenario_id}</code> сохраняет новую версию. Передайте
-        <code>expected_version</code> из открытой версии. Если она устарела, API вернёт <code>409</code>.</li>
-      <li><code>GET /scenarios/{scenario_id}/versions/{version}/curve</code> рассчитывает кривую
-        по параметрам сохранённой версии.</li>
+      <li><code>POST /custom/scenarios</code> сохраняет первую версию и её расчёт. Передайте
+        <code>name</code> и <code>buckets</code>. Поля <code>description</code> и <code>curve_date</code> необязательны.</li>
+      <li><code>GET /custom/scenarios</code> выдаёт текущие версии сценариев. Добавьте
+        <code>/{scenario_id}</code> для параметров актуальной версии или <code>/{scenario_id}/versions</code> для всей истории.</li>
+      <li><code>PUT /custom/scenarios/{scenario_id}</code> сохраняет очередную версию при изменении параметров.
+        Необязательный <code>expected_version</code> возвращает <code>409</code> при конфликте версий.</li>
+      <li><code>PATCH /custom/scenarios/{scenario_id}</code> архивирует или восстанавливает сценарий
+        по полю <code>is_active</code>.</li>
+      <li><code>POST /custom/scenarios/{scenario_id}/calculate</code> сохраняет расчёт за <code>curve_date</code>.
+        Можно передать <code>version</code> и <code>quote_time</code>.</li>
+      <li><code>GET /custom/scenarios/{scenario_id}/curves</code> читает сохранённые расчёты.
+        Доступны фильтры <code>date_from</code>, <code>date_to</code> и <code>version</code>.</li>
+      <li><code>GET /custom/scenarios/{scenario_id}/tenors</code> рассчитывает точки по повторяемому параметру <code>tenor</code>.</li>
+      <li><code>GET /custom/export</code> выгружает результаты в <code>csv</code> или <code>xlsx</code>.
+        Передайте <code>date_from</code>, <code>date_to</code> и один или несколько <code>scenario_id</code>.
+        Для одного сценария также доступен <code>GET /custom/scenarios/{scenario_id}/export</code>.</li>
     </ul>
   </section>
 

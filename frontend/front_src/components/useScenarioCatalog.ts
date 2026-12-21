@@ -3,7 +3,7 @@ import { fetchScenarios, fetchScenarioVersions, type ScenarioRevision, type Scen
 
 type ReadState<T> = { data: T } | { error: string };
 
-export function useScenarioCatalog() {
+export function useScenarioCatalog(revision = 0) {
     const [state, setState] = useState<ReadState<ScenarioSummary[]>>();
     useEffect(() => {
         const controller = new AbortController();
@@ -12,11 +12,11 @@ export function useScenarioCatalog() {
             (error: Error) => { if (!controller.signal.aborted) setState({ error: error.message }); },
         );
         return () => controller.abort();
-    }, []);
+    }, [revision]);
     return state;
 }
 
-export function useScenarioVersions(id: string) {
+export function useScenarioVersions(id: string, revision = 0) {
     const [state, setState] = useState<{ id: string; result: ReadState<ScenarioRevision[]> }>();
     useEffect(() => {
         if (!id) return;
@@ -26,6 +26,6 @@ export function useScenarioVersions(id: string) {
             (error: Error) => { if (!controller.signal.aborted) setState({ id, result: { error: error.message } }); },
         );
         return () => controller.abort();
-    }, [id]);
+    }, [id, revision]);
     return state?.id === id ? state.result : undefined;
 }

@@ -209,11 +209,15 @@ def test_database_errors_are_503_and_openapi_lists_api_routes():
             "/curves/availability",
             "/curves/export",
             "/etl/runs",
-            "/scenarios",
-            "/scenarios/calculate",
-            "/scenarios/{scenario_id}",
-            "/scenarios/{scenario_id}/versions",
-            "/scenarios/{scenario_id}/versions/{version}/curve",
+            "/custom/scenarios",
+            "/custom/scenarios/calculate",
+            "/custom/scenarios/{scenario_id}",
+            "/custom/scenarios/{scenario_id}/versions",
+            "/custom/scenarios/{scenario_id}/calculate",
+            "/custom/scenarios/{scenario_id}/curves",
+            "/custom/scenarios/{scenario_id}/tenors",
+            "/custom/scenarios/{scenario_id}/export",
+            "/custom/export",
         }
         assert set(paths["/etl/runs"]) == {"get", "post"}
 

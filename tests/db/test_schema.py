@@ -1,3 +1,4 @@
+import json
 from datetime import date, time
 from decimal import Decimal
 from uuid import uuid4
@@ -8,7 +9,14 @@ from sqlalchemy import func, inspect, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
-from src.db.models import EtlRun, ProcessedCurvePoint, RawCurvePoint, StressShock
+from src.db.models import (
+    EtlRun,
+    ProcessedCurvePoint,
+    RawCurvePoint,
+    StressShock,
+    UserScenario,
+    UserScenarioVersion,
+)
 
 
 def insert_run(db, **overrides):
@@ -102,6 +110,14 @@ def test_schema_migrates_existing_data_and_round_trips(migrated_db):
                 ),
                 {"point": point_id, "shock": shock_id, "run": run_id},
             )
+    command.upgrade(config, "0005_user_scenarios")
+    legacy_id = uuid4()
+    legacy_buckets = [{"start_years": "1", "end_years": "2", "rate_pct": "5", "shift_bps": "0"}]
+    with engine.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO user_scenario_versions (scenario_id, version, name, curve_date, buckets)
+            VALUES (:id, 1, 'Legacy scenario', DATE '2026-10-19', CAST(:buckets AS jsonb))
+        """), {"id": legacy_id, "buckets": json.dumps(legacy_buckets)})
     command.upgrade(config, "head")
     command.check(config)
     assert set(inspect(engine).get_table_names()) == {
@@ -111,8 +127,21 @@ def test_schema_migrates_existing_data_and_round_trips(migrated_db):
         "raw_curve_points",
         "processed_curve_points",
         "user_scenario_versions",
+        "user_scenario_curves",
+        "user_scenarios",
     }
     with engine.connect() as connection:
+        assert connection.scalar(select(UserScenario.is_active).where(UserScenario.id == legacy_id))
+        legacy = connection.execute(
+            select(UserScenarioVersion.buckets, UserScenarioVersion.legacy_grid)
+            .where(UserScenarioVersion.scenario_id == legacy_id)
+        ).one()
+        assert legacy == (legacy_buckets, True)
+        with pytest.raises(IntegrityError, match="ck_user_scenario_version_grid"), connection.begin_nested():
+            connection.execute(UserScenarioVersion.__table__.insert().values(
+                scenario_id=legacy_id, version=2, name="Invalid grid", curve_date=date(2026, 10, 19),
+                buckets=[{"lower_years": "0", "upper_years": "1"}, {"lower_years": "2", "upper_years": "3"}],
+            ))
         assert connection.scalar(select(func.count()).select_from(RawCurvePoint)) == 1
         assert (
             connection.scalar(select(func.count()).select_from(ProcessedCurvePoint))
